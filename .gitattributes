@@ -1,0 +1,6 @@
+* text=auto
+*.jsonl text eol=lf
+# The verifier hashes the original MIME and iCalendar bytes, including CRLF.
+*.eml -text
+*.ics -text
+*.mp4 binary

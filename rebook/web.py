@@ -1,0 +1,172 @@
+"""Local-only operator desk. Never binds a public interface."""
+
+import json
+import os
+import re
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .agent import Busy
+from .domain import AS_OF, DEMO_BODY, GUEST_ZONE, HOST_ZONE, MAX_MAIL, NATURAL_BODY, SCENARIOS, stamp
+from .receipts import canonical, verify_certificate
+
+ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/desk.css": ("desk.css", "text/css; charset=utf-8"),
+    "/desk.js": ("desk.js", "text/javascript; charset=utf-8"),
+    "/mark.svg": ("mark.svg", "image/svg+xml"),
+}
+RUN_PATH = re.compile(r"/api/run/([a-f0-9]{16})(?:/(trace|invite|reply|receipt|verify|stop))?")
+ARTIFACTS = {"invite": ("updated-invite.ics", "text/calendar"), "reply": ("sandbox-reply.eml", "message/rfc822")}
+
+
+def can_host():
+    return bool(os.environ.get("OPENROUTER_API_KEY", "").strip())
+
+
+def receipt(run):
+    return {"format": "rebook-receipt/1", "run": run["id"], "engine": run["engine"], "scenario": run["scenario"],
+            "state": run["state"], "tail": run["tail"], "outcome": run["output"]}
+
+
+def trace_bytes(run):
+    return "".join(canonical(event) + "\n" for event in run["events"]).encode()
+
+
+class DeskServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port, coordinator):
+        self.coordinator = coordinator
+        self.assets = {route: ((Path(__file__).parent / "static" / name).read_bytes(), kind)
+                       for route, (name, kind) in ASSETS.items()}
+        super().__init__(("127.0.0.1", port), DeskHandler)
+
+
+class DeskHandler(BaseHTTPRequestHandler):
+    server_version = "Rebook/1.0"
+    sys_version = ""
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(8)
+
+    def log_message(self, *_):
+        pass
+
+    def send(self, code, data, kind, filename=None):
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'")
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+
+    def json(self, code, data):
+        self.send(code, canonical(data).encode(), "application/json; charset=utf-8")
+
+    def local(self, *, write=False):
+        port = self.server.server_port
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        host, origin = self.headers.get("Host"), self.headers.get("Origin")
+        if host not in allowed or (origin and origin != f"http://{host}"):
+            self.json(403, {"error": "Open Rebook directly on its local address."})
+            return False
+        if write and self.headers.get("X-Rebook-Desk") != "1":
+            self.json(403, {"error": "This action must come from the Rebook desk."})
+            return False
+        return True
+
+    def get_body(self, cap, kind):
+        if self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != kind:
+            raise ValueError("Unexpected request format.")
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 <= length <= cap:
+            raise ValueError("The request exceeds its size limit.")
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            raise ValueError("Incomplete request.")
+        return raw
+
+    def do_GET(self):
+        if not self.local():
+            return
+        path = urlsplit(self.path).path
+        if path in self.server.assets:
+            data, kind = self.server.assets[path]
+            self.send(200, data, kind)
+            return
+        coordinator = self.server.coordinator
+        if path == "/api/view":
+            runs = coordinator.store.latest()
+            self.json(200, {**coordinator.store.snapshot(), "history": runs, "reading": coordinator.store.reading(),
+                            "body": DEMO_BODY, "natural_body": NATURAL_BODY, "scenarios": SCENARIOS, "hosted_available": can_host(),
+                            "as_of": stamp(AS_OF), "host_zone": HOST_ZONE, "guest_zone": GUEST_ZONE})
+            return
+        match = RUN_PATH.fullmatch(path)
+        if not match:
+            self.json(404, {"error": "Path not found."})
+            return
+        run_id, action = match.groups()
+        run = coordinator.store.run(run_id)
+        if not run or action == "stop":
+            self.json(404, {"error": "Run not found."})
+        elif not action:
+            self.json(200, run)
+        elif action in ARTIFACTS:
+            raw = coordinator.store.artifact(run_id, action)
+            if raw:
+                name, kind = ARTIFACTS[action]
+                self.send(200, raw, kind, name)
+            else:
+                self.json(404, {"error": "This run does not have that artifact."})
+        elif action == "verify":
+            invite, reply = (coordinator.store.artifact(run_id, key) for key in ("invite", "reply"))
+            self.json(200, {"valid": verify_certificate(receipt(run), run["events"], invite, reply), "tail": run["tail"],
+                            "checks": ["trace chain", "decision replay", "outcome" if not invite else "calendar and MIME bytes"]})
+        elif action == "trace":
+            self.send(200, trace_bytes(run), "application/x-ndjson", f"{run_id}.jsonl")
+        elif action == "receipt":
+            self.send(200, canonical(receipt(run)).encode(), "application/json", "receipt.json")
+
+    def do_POST(self):
+        if not self.local(write=True):
+            return
+        path = urlsplit(self.path).path
+        coordinator = self.server.coordinator
+        try:
+            if path == "/api/inbox":
+                job = coordinator.launch("import", raw=self.get_body(MAX_MAIL, "message/rfc822"), observe=True)
+            elif path == "/api/run":
+                data = json.loads(self.get_body(1024, "application/json"))
+                if not isinstance(data, dict) or data.keys() - {"scenario", "engine", "busy_until"}:
+                    raise ValueError("Unexpected scenario fields.")
+                scenario, engine, busy = data.get("scenario", "desk"), data.get("engine", "rules"), data.get("busy_until")
+                if not isinstance(scenario, str) or not isinstance(engine, str) or (busy is not None and not isinstance(busy, str)):
+                    raise ValueError("Unexpected scenario fields.")
+                if engine == "hosted" and not can_host():
+                    raise ValueError("This desk does not have a hosted classifier key.")
+                job = coordinator.launch(scenario, engine=engine, busy_until=busy, observe=True)
+            else:
+                match = RUN_PATH.fullmatch(path)
+                if not match or match[2] != "stop":
+                    self.json(404, {"error": "Path not found."})
+                    return
+                self.get_body(32, "application/json")
+                ok = coordinator.stop(match[1])
+                self.json(202 if ok else 409, {"accepted": True} if ok else {"error": "The run already ended."})
+                return
+            self.json(202, {"id": job.id})
+        except Busy as exc:
+            self.json(409, {"error": str(exc)})
+        except (ValueError, UnicodeError, TimeoutError):
+            self.json(400, {"error": "Check the input, format, and size. Imported mail must be an .eml under 48 KB."})

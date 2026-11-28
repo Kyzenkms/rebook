@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5ef">
+  <title>Rebook — Meeting desk</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/desk.css">
+  <script src="/desk.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#desk">Skip to meeting desk</a>
+  <header class="masthead">
+    <div class="wrap topbar">
+      <a class="brand" href="#desk"><img src="/mark.svg" alt="" width="38" height="38"><span>rebook<small>Meeting operations</small></span></a>
+      <nav aria-label="Workspace"><a href="#desk" aria-current="location">Desk</a><a href="#lab">Test lab</a><a href="#history">Run history</a></nav>
+      <span class="sandbox"><span aria-hidden="true"></span> Local sandbox</span>
+    </div>
+  </header>
+  <main id="desk" class="wrap">
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <h1 id="title">The meeting desk<span>.</span></h1>
+        <p>From “can we move this?” to a checked calendar, updated invite, and a reply.</p>
+      </div>
+      <dl class="workspace-meta"><div><dt>Replay clock</dt><dd>30 Nov 2026 · 14:00 UTC</dd></div><div><dt>Workspace</dt><dd>Studio check-in</dd></div></dl>
+    </section>
+
+    <div class="workspace-grid">
+      <div class="workbench">
+        <section class="inbox paper" aria-labelledby="inbox-title">
+          <header class="panel-head"><div class="heading-label"><span class="number">01</span><h2 id="inbox-title">Incoming request</h2></div><span id="mail-type" class="stamp-label">Sample thread</span></header>
+          <div class="mail">
+            <span class="initials" id="mail-initials" aria-hidden="true">MP</span>
+            <div class="mail-copy"><strong id="mail-from">Maya Patel</strong><small id="mail-subject">Re: Studio check-in</small><blockquote id="mail-body">Could we move our Studio check-in to Tuesday or Wednesday, between 2 pm and 5 pm London time?</blockquote></div>
+          </div>
+          <div class="actions">
+            <button id="run-sample" type="button" class="button primary">Process request <span aria-hidden="true">▶</span></button>
+            <button id="run-collision" type="button" class="button">Run collision demo</button>
+            <label class="upload"><span>Import .eml</span><input id="import-file" type="file" accept=".eml,message/rfc822"></label>
+          </div>
+          <details class="engine-options"><summary>Intent engine: <span id="engine-caption">offline rules</span></summary><p>Rules need no key. The hosted option reads phrasing in sample mail only; date and write checks stay the same.</p><label for="engine">Engine</label> <select id="engine"><option value="rules">Offline rules</option><option value="hosted" disabled>Hosted AI · OpenRouter</option></select> <button class="link-button" type="button" data-scenario="natural">Compare a less direct request</button></details>
+          <p id="action-error" class="error" role="alert" hidden></p>
+        </section>
+
+        <section class="calendar paper" aria-labelledby="calendar-title">
+          <header class="panel-head calendar-head"><div class="heading-label"><span class="number">02</span><h2 id="calendar-title">Shared availability</h2></div><div class="zone" aria-label="Display time zone"><button type="button" data-zone="london" aria-pressed="true">London</button><button type="button" data-zone="ny" aria-pressed="false">New York</button></div></header>
+          <div class="calendar-content">
+            <div class="meeting-strip"><span><strong id="meeting-title">Studio check-in</strong><small id="meeting-hint">30-minute meeting</small></span><span id="meeting-time" class="mono">Tue 01 Dec · 16:00–16:30</span></div>
+            <div id="calendar-board" class="calendar-board" aria-label="Calendar blocks">Calendar data loads from the sandbox.</div>
+            <ul class="legend" aria-label="Calendar key"><li><span class="key busy"></span>Busy</li><li><span class="key focus"></span>Focus time</li><li><span class="key proposed"></span>Candidate</li><li><span class="key meeting"></span>Current meeting</li><li id="stale-key" hidden><span class="key stale"></span>Slot taken</li></ul>
+            <details id="decisions" class="decisions" hidden><summary id="decision-label">Inspect checked slots</summary><div id="candidate-list" class="candidate-list"></div></details>
+          </div>
+        </section>
+
+        <section class="result paper" aria-labelledby="result-title">
+          <header class="panel-head"><div class="heading-label"><span class="number">03</span><h2 id="result-title">Run receipt</h2></div><span id="result-state" class="stamp-label" role="status">No run yet</span></header>
+          <div id="result-content" class="result-content"><p>Process a request to see what changed and why.</p></div>
+          <div id="artifacts" class="artifacts" hidden><button class="button compact" id="verify" type="button">Verify receipt</button><a id="trace-link" class="text-link">Trace .jsonl</a><a id="receipt-link" class="text-link">Receipt .json</a><a id="invite-link" class="text-link">Invite .ics</a><a id="reply-link" class="text-link">Reply .eml</a></div>
+          <p id="verification" class="verification" aria-live="polite" hidden></p>
+        </section>
+      </div>
+
+      <aside class="rail" aria-labelledby="activity-title">
+        <div class="rail-head"><div><p class="rail-kicker">Run monitor</p><h2 id="activity-title">Live activity</h2></div><span id="run-state" class="run-state" data-state="idle">Idle</span></div>
+        <div class="rail-meta"><span id="run-tag">Awaiting input</span><span id="run-cost">$0 external spend</span></div>
+        <ol id="timeline" class="timeline" aria-label="Latest run events"></ol>
+        <div id="rail-empty" class="rail-empty"><svg viewBox="0 0 40 32" width="40" height="32" aria-hidden="true"><path d="M3 25V7h14M12 16h25M30 9l7 7-7 7M5 25h14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><p>Watch the agent check the thread, read both calendars, and try the first open slot.</p></div>
+        <div class="rail-end"><button id="stop" class="button stop" type="button" disabled><span aria-hidden="true">■</span> Stop run</button><p>Stops pending work before the write. Completed receipts stay intact.</p></div>
+      </aside>
+    </div>
+
+    <section id="lab" class="lab" aria-labelledby="lab-title">
+      <div class="section-intro"><div><h2 id="lab-title">Test the edge cases.</h2><p>Change the inputs and watch the policy make a different decision.</p></div><span class="stamp-label">Isolated fixtures</span></div>
+      <div class="experiments">
+        <article><span class="case-id">01 / Availability</span><h3>Hold Maya until later.</h3><p>Block her Tuesday calendar longer. The allocator must find the next overlap.</p><form id="busy-form"><label for="busy-until">Maya is busy until (London)</label><div><select id="busy-until"><option>15:30</option><option>16:00</option><option>16:30</option><option>17:00</option></select><button class="button" type="submit">Run changed calendar</button></div></form></article>
+        <article><span class="case-id">02 / Authority</span><h3>Send from the wrong address.</h3><p>Same meeting request, different sender. The organizer and attendee have to match the stored thread.</p><button class="button" type="button" data-scenario="sender">Run sender check</button></article>
+        <article><span class="case-id">03 / Cancellation</span><h3>Interrupt a pending call.</h3><p>A test calendar read takes six seconds. Wait for “Tool pending,” then press Stop run above.</p><button class="button" type="button" data-scenario="stop">Start stop drill</button></article>
+      </div>
+      <button class="link-button" type="button" data-scenario="ambiguous">Try an ambiguous time request</button>
+    </section>
+
+    <section id="history" class="history" aria-labelledby="history-title">
+      <div class="section-intro"><div><h2 id="history-title">Run history</h2><p>Open any receipt to inspect the inputs and decisions from that run.</p></div><a class="text-link" href="#desk">Back to desk</a></div>
+      <ul id="run-history" class="history-list"><li>No runs in this workspace yet.</li></ul>
+      <details class="reading"><summary>Reading folder <span id="reading-count">0</span></summary><div id="reading-folder"><p>List mail filed here never books or reschedules anything.</p></div></details>
+    </section>
+  </main>
+  <footer class="wrap footer"><span>Rebook / Agentware 2026</span><span>Synthetic calendars · No external delivery</span></footer>
+</body>
+</html>

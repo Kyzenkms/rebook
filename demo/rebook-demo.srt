@@ -1,0 +1,49 @@
+1
+00:00:00,000 --> 00:00:06,263
+Rebook | “Can we move this?”
+One email. Two calendars. One verified update.
+
+2
+00:00:06,293 --> 00:00:11,466
+Maya gives two afternoon windows in London.
+The original meeting still sits at 16:00 Tuesday.
+
+3
+00:00:11,496 --> 00:00:18,504
+One trigger starts the whole job. Watch the live log.
+No human input until the receipt is ready.
+
+4
+00:00:18,534 --> 00:00:25,678
+15:00 became busy after selection. The write gate blocked it.
+Rebook re-read availability and booked 15:30 instead.
+
+5
+00:00:25,708 --> 00:00:33,798
+The new invite keeps the original UID. The reply quotes both local times.
+Verify receipt replays the slot checks and validates the actual files.
+
+6
+00:00:33,828 --> 00:00:41,853
+What if Maya is busy through 17:00 on Tuesday?
+Change one input in an isolated copy of the calendar.
+
+7
+00:00:41,883 --> 00:00:47,885
+Same request, different calendars: Wednesday at 15:00.
+No change to the main desk.
+
+8
+00:00:47,915 --> 00:00:55,167
+Separate stop drill. A read-only calendar tool has a six-second delay.
+Stop while the tool is pending.
+
+9
+00:00:55,197 --> 00:01:02,322
+Stopped in 41 ms. The tool did not complete.
+Calendar version 0. Zero new outbox messages.
+
+10
+00:01:02,352 --> 00:01:08,328
+Rebook · Agentware 2026 / Inbox & Calendar
+Try: python -m rebook serve · No account needed for the sandbox.
