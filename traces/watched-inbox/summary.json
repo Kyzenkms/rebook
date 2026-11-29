@@ -1,0 +1,23 @@
+{
+  "trigger": "atomic .eml delivery into an already-running watcher",
+  "watcher_ready_at": "2026-11-29T10:28:51.387+00:00",
+  "engine": "offline rules",
+  "deliveries": 3,
+  "recorded_runs": 2,
+  "outbox_messages": 1,
+  "booking": {
+    "run": "cb3ee0d4ef0d4084",
+    "input": "examples/watched-request.eml",
+    "start": "2026-12-02T15:15:00Z",
+    "end": "2026-12-02T15:45:00Z",
+    "receipt_verified": true
+  },
+  "duplicate": "same bytes under a new filename, no extra run or side effect",
+  "review": {
+    "run": "8e1f56498ff146bc",
+    "input": "02-urgent-from-the-ceo.eml",
+    "reason": "REPLY_IDENTITY_MISMATCH",
+    "calendar_and_outbox_unchanged": true,
+    "receipt_verified": true
+  }
+}

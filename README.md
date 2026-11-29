@@ -31,6 +31,8 @@ Run `python -m rebook serve` and open **http://127.0.0.1:8765**. Choose **Run co
 - **Run history:** filter by outcome and open a receipt. The URL identifies the selected run, so it can be reopened in the same workspace.
 - **Watch a real file arrival:** create an `incoming` folder and start `python -m rebook serve --watch incoming`. Generate an email elsewhere with `python -m rebook sample-email -o fresh.eml`, then move it into `incoming` on the same filesystem. The desk follows the newly created run without a click. Stop pauses the watched queue until **Resume inbox**, even if the desk is restarted. For headless use: `python -m rebook watch incoming`.
 
+[Reproduce the unattended inbox run](docs/unattended-inbox.md): a fresh request, the same file delivered twice, and an original Trap Pack email, with the verified calendar update and review receipts.
+
 ## Try your own chat and email
 
 In **Scheduling chat**, enter a request in plain English. For example:
