@@ -4,6 +4,8 @@
 
 [Watch the 109-second demo](demo/rebook-chat-demo.mp4) · [Email run](traces/chat-demo-collision/trace.jsonl) · [Chat booking](traces/chat-demo-booking/receipt.json) · [Official Trap Pack](tests/trap-pack/RESULTS.md) · [Workload results](tests/workload-results.json)
 
+**Instructions:** the complete setup and run guide is [INSTRUCTIONS.md](INSTRUCTIONS.md).
+
 ## Judge Challenge
 
 Python 3.11+. Windows uses one pinned IANA time-zone package. Linux and macOS use system data. The default run costs **$0** and needs no API key.
