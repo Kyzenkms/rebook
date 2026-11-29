@@ -254,6 +254,10 @@ def compile_request(mail, now, planner=None, *, proposal=False):
     if part_of_day:
         start, end = ((9, 0), (12, 0)) if window["period"].lower() == "morning" else ((13, 0), (17, 0))
     else:
+        marked = [re.search(r"(?:am|pm)$", re.sub(r"[.\s]", "", token.lower())) is not None
+                  for token in (window["start"], window["end"])]
+        if marked[0] != marked[1]:
+            raise Review("WINDOW_UNCLEAR")
         start, end = clock(window["start"]), clock(window["end"])
     if end <= start:
         raise Review("WINDOW_UNCLEAR")
