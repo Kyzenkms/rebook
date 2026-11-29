@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
-from rebook.__main__ import accept_incoming, export_run
+from rebook.__main__ import accept_incoming, export_run, inbox_root
 from rebook.agent import Coordinator
 from rebook.domain import sample_mail
 from rebook.receipts import calendar_time, verify_certificate
@@ -290,7 +290,8 @@ def capture(output, traces, engine, *, watched=False):
         desk = Coordinator(tmp / "recording.sqlite3")
         inbox = tmp / "incoming"
         inbox.mkdir()
-        scan = (lambda: accept_incoming(desk, inbox, observe=True)) if watched else None
+        root = inbox_root(inbox) if watched else None
+        scan = (lambda: accept_incoming(desk, root, observe=True)) if root else None
         with DeskServer(0, desk, scan_inbox=scan) as server, sync_playwright() as playwright:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()

@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
-from rebook.__main__ import accept_incoming
+from rebook.__main__ import accept_incoming, inbox_root
 from rebook.agent import Coordinator
 from rebook.profile import load_profile
 from rebook.web import DeskServer
@@ -20,7 +20,8 @@ from scripts.capture_demo import edit_invite, upload_proof
 
 @contextmanager
 def desk(coordinator, watch=None):
-    scan = (lambda: accept_incoming(coordinator, watch, observe=True)) if watch else None
+    root = inbox_root(watch) if watch else None
+    scan = (lambda: accept_incoming(coordinator, root, observe=True)) if root else None
     with DeskServer(0, coordinator, scan_inbox=scan) as server:
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
         thread.start()

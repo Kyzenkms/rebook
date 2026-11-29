@@ -82,6 +82,7 @@ def inbox_root(directory):
 
 
 def accept_incoming(coordinator, root, *, observe=False):
+    """Scan the canonical inbox returned by inbox_root."""
     if coordinator.watch_paused or (coordinator.current and not coordinator.current.finished):
         return None
     for path in sorted(root.glob("*.eml")):

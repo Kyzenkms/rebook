@@ -14,7 +14,7 @@ from threading import Event, Thread
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from rebook.__main__ import accept_incoming
+from rebook.__main__ import accept_incoming, inbox_root
 from rebook.agent import Busy, Coordinator, Job, workspace
 from rebook.domain import Review, local_instant, sample_mail
 from rebook.profile import load_profile
@@ -335,9 +335,11 @@ main()
     def test_operator_stop_pauses_queued_mail_until_resume(self):
         root = self.path.parent / "queue"
         root.mkdir()
+        root = inbox_root(root)
         (root / "a.eml").write_bytes(sample_mail(mid="<first@rebook.test>"))
         (root / "b.eml").write_bytes(sample_mail(mid="<second@rebook.test>"))
         first = accept_incoming(self.desk, root, observe=True)
+        self.assertIsNotNone(first)
         self.assertTrue(self.desk.stop(first.id, pause_watch=True))
         first.thread.join(3)
         self.assertEqual(self.desk.store.run(first.id)["state"], "stopped")
@@ -345,6 +347,7 @@ main()
         self.assertTrue(Coordinator(self.path).watch_paused)
         self.desk.resume_watch()
         second = accept_incoming(self.desk, root)
+        self.assertIsNotNone(second)
         second.thread.join(3)
         run = self.desk.store.run(second.id)
         self.assertEqual(run["state"], "complete")
