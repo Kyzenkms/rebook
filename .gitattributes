@@ -4,3 +4,4 @@
 *.eml -text
 *.ics -text
 *.mp4 binary
+*.woff2 binary

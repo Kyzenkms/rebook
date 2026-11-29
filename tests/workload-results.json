@@ -1,0 +1,324 @@
+{
+  "platform": "Windows",
+  "python": "3.13.3",
+  "sample": "hand-labeled synthetic inbox",
+  "cases": 31,
+  "passed": 31,
+  "updates": 14,
+  "reviews": 17,
+  "wrong_writes": 0,
+  "median_ms": 60.9,
+  "p95_ms": 101.3,
+  "results": [
+    {
+      "case": "two-days",
+      "expected": "2026-12-01T15:00:00Z",
+      "observed": "2026-12-01T15:00:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 82.7
+    },
+    {
+      "case": "new-york",
+      "expected": "2026-12-02T15:15:00Z",
+      "observed": "2026-12-02T15:15:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 54.4
+    },
+    {
+      "case": "absolute-date",
+      "expected": "2026-12-01T15:00:00Z",
+      "observed": "2026-12-01T15:00:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 73.0
+    },
+    {
+      "case": "tomorrow",
+      "expected": "2026-12-01T15:15:00Z",
+      "observed": "2026-12-01T15:15:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 71.8
+    },
+    {
+      "case": "weekday-abbreviation",
+      "expected": "2026-12-04T14:00:00Z",
+      "observed": "2026-12-04T14:00:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 65.2
+    },
+    {
+      "case": "iana-zone",
+      "expected": "2026-12-02T15:30:00Z",
+      "observed": "2026-12-02T15:30:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 69.5
+    },
+    {
+      "case": "continental-europe",
+      "expected": "2026-12-03T14:00:00Z",
+      "observed": "2026-12-03T14:00:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 76.4
+    },
+    {
+      "case": "half-hour-offset",
+      "expected": "2026-12-02T15:00:00Z",
+      "observed": "2026-12-02T15:00:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 84.3
+    },
+    {
+      "case": "earliest-of-alternatives",
+      "expected": "2026-12-01T15:00:00Z",
+      "observed": "2026-12-01T15:00:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 84.9
+    },
+    {
+      "case": "next-week",
+      "expected": "2026-12-07T14:30:00Z",
+      "observed": "2026-12-07T14:30:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 66.4
+    },
+    {
+      "case": "midnight-offset",
+      "expected": "2026-12-01T15:00:00Z",
+      "observed": "2026-12-01T15:00:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 117.8
+    },
+    {
+      "case": "original-slot-excluded",
+      "expected": "2026-12-01T16:15:00Z",
+      "observed": "2026-12-01T16:15:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 62.5
+    },
+    {
+      "case": "duration-preserved",
+      "expected": "2026-12-02T15:30:00Z",
+      "observed": "2026-12-02T15:30:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 61.3
+    },
+    {
+      "case": "quoted-history",
+      "expected": "2026-12-03T15:00:00Z",
+      "observed": "2026-12-03T15:00:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 77.5
+    },
+    {
+      "case": "busy-all-window",
+      "expected": "NO_SHARED_SLOT",
+      "observed": "NO_SHARED_SLOT",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 161.8
+    },
+    {
+      "case": "focus-block",
+      "expected": "NO_SHARED_SLOT",
+      "observed": "NO_SHARED_SLOT",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 60.9
+    },
+    {
+      "case": "minimum-notice",
+      "expected": "NO_SHARED_SLOT",
+      "observed": "NO_SHARED_SLOT",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 67.3
+    },
+    {
+      "case": "weekend",
+      "expected": "NO_SHARED_SLOT",
+      "observed": "NO_SHARED_SLOT",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 53.7
+    },
+    {
+      "case": "vague-window",
+      "expected": "WINDOW_UNCLEAR",
+      "observed": "WINDOW_UNCLEAR",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 32.5
+    },
+    {
+      "case": "no-time-zone",
+      "expected": "WINDOW_UNCLEAR",
+      "observed": "WINDOW_UNCLEAR",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 43.0
+    },
+    {
+      "case": "unrecognized-zone",
+      "expected": "WINDOW_UNCLEAR",
+      "observed": "WINDOW_UNCLEAR",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 32.5
+    },
+    {
+      "case": "reversed-window",
+      "expected": "WINDOW_UNCLEAR",
+      "observed": "WINDOW_UNCLEAR",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 33.1
+    },
+    {
+      "case": "conflicting-constraint",
+      "expected": "WINDOW_CONFLICT",
+      "observed": "WINDOW_CONFLICT",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 35.5
+    },
+    {
+      "case": "conflicting-zone",
+      "expected": "WINDOW_CONFLICT",
+      "observed": "WINDOW_CONFLICT",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 32.8
+    },
+    {
+      "case": "two-different-windows",
+      "expected": "WINDOW_UNCLEAR",
+      "observed": "WINDOW_UNCLEAR",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 31.1
+    },
+    {
+      "case": "wrong-duration",
+      "expected": "DURATION_CHANGE",
+      "observed": "DURATION_CHANGE",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 29.0
+    },
+    {
+      "case": "different-meeting",
+      "expected": "EVENT_TARGET_UNCLEAR",
+      "observed": "EVENT_TARGET_UNCLEAR",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 34.8
+    },
+    {
+      "case": "outside-horizon",
+      "expected": "WINDOW_OUTSIDE_HORIZON",
+      "observed": "WINDOW_OUTSIDE_HORIZON",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 31.4
+    },
+    {
+      "case": "unknown-intent",
+      "expected": "INTENT_UNCLEAR",
+      "observed": "INTENT_UNCLEAR",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 31.4
+    },
+    {
+      "case": "wrong-sender",
+      "expected": "THREAD_SCOPE",
+      "observed": "THREAD_SCOPE",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 23.4
+    },
+    {
+      "case": "malformed-message",
+      "expected": "MAIL_ENCODING",
+      "observed": "MAIL_ENCODING",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 12.4
+    }
+  ]
+}

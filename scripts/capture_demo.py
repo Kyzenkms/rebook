@@ -6,13 +6,15 @@ import subprocess
 import tempfile
 import threading
 import time
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
 from rebook.__main__ import export_run
 from rebook.agent import Coordinator
-from rebook.receipts import verify_certificate
+from rebook.receipts import calendar_time, verify_certificate
 from rebook.web import DeskServer, receipt
 
 
@@ -36,6 +38,26 @@ def verify_browser(page):
     expect(page.locator("#verification")).to_contain_text("Verified:")
 
 
+def upload_proof(page, data, name, expected):
+    page.locator("#proof-file").set_input_files({"name": name, "mimeType": "application/zip", "buffer": data})
+    expect(page.locator("#verification")).to_contain_text(expected)
+    page.locator("#verification").scroll_into_view_if_needed()
+
+
+def edit_invite(data, booked, stolen):
+    old = f"DTSTART:{calendar_time(booked)}".encode()
+    replacement = f"DTSTART:{calendar_time(stolen)}".encode()
+    result = BytesIO()
+    with ZipFile(BytesIO(data)) as original, ZipFile(result, "w", compression=ZIP_DEFLATED) as forged:
+        for filename in original.namelist():
+            content = original.read(filename)
+            if filename == "updated-invite.ics":
+                assert old in content
+                content = content.replace(old, replacement, 1)
+            forged.writestr(filename, content)
+    return result.getvalue()
+
+
 def start_run(page, name):
     with page.expect_response(lambda response: response.request.method == "POST" and response.url.endswith("/api/run")) as accepted:
         page.get_by_role("button", name=name).click()
@@ -54,6 +76,44 @@ def current_run(desk, run_id, scenario, state):
     return run
 
 
+def record_chat(page, desk, tell):
+    page.evaluate("scrollTo(0, 0)")
+    composer = page.get_by_role("textbox", name="Scheduling message")
+    send = page.get_by_role("button", name="Send", exact=True)
+    latest = page.locator(".chat-assistant").last
+    composer.fill("Book a 30-minute Design review on Wednesday")
+    tell("Try your own words in Scheduling chat.\nThis request leaves out the time.", 4)
+    send.click()
+    expect(latest).to_contain_text("What time works?")
+    tell("Rebook asks for one missing detail and remembers the day and length.", 4)
+    composer.fill("Between 2 and 5 pm London time")
+    with page.expect_response(lambda response: response.request.method == "POST" and response.url.endswith("/api/chat")) as accepted:
+        send.click()
+    run_id = accepted.value.json()["run"]
+    expect(latest).to_contain_text("Meeting booked")
+    booking = current_run(desk, run_id, "chat", "complete")
+    assert booking["output"]["event"]["start"] == "2026-12-02T15:00:00Z"
+    assert booking["output"]["after"]["outbox_count"] == 1
+    expect(page.locator("#meeting-title")).to_have_text("Design review")
+    tell("The new meeting is saved at 15:00.\nThe chat links to the same audit and invitation as an inbox run.", 5)
+
+    with page.expect_download() as sample:
+        page.get_by_role("link", name="Download editable .eml").click()
+    header = sample.value.path().read_bytes().split(b"\r\n\r\n", 1)[0]
+    edited = header + b"\r\n\r\nPlease move our Studio check-in to Wednesday from 15:00 to 15:30 London time.\r\n"
+    tell("Now edit the sample email to request the time chat just booked.\nImport it and check whether both channels see the same calendar.", 5)
+    with page.expect_response(lambda response: response.request.method == "POST" and response.url.endswith("/api/inbox")) as accepted:
+        page.locator("#import-file").set_input_files({"name": "judge-reschedule.eml", "mimeType": "message/rfc822", "buffer": edited})
+    run_id = accepted.value.json()["id"]
+    expect(page.locator("#result-state")).to_have_text("Needs review")
+    conflict = current_run(desk, run_id, "import", "review")
+    assert conflict["reason"] == "NO_SHARED_SLOT"
+    assert conflict["output"]["before"] == conflict["output"]["after"]
+    page.locator("#result-title").scroll_into_view_if_needed()
+    tell("The edited email cannot double-book that time.\nThe calendar and outbox stay unchanged in this run.", 5)
+    return {"chat-demo-booking": booking, "chat-demo-email-conflict": conflict}
+
+
 def record(page, desk, address, engine, started):
     marks = []
 
@@ -69,8 +129,8 @@ def record(page, desk, address, engine, started):
         page.locator("#engine").select_option("hosted")
         page.locator(".engine-options summary").click()
     marks.append((0.0, 'Rebook | “Can we move this?”\nOne email. Two calendars. One verified update.'))
-    page.wait_for_timeout(5500)
-    tell("Maya gives two afternoon windows in London.\nThe original meeting still sits at 16:00 Tuesday.", 5.2)
+    page.wait_for_timeout(3500)
+    tell("Maya gives two afternoon windows in London.\nThe original meeting still sits at 16:00 Tuesday.", 4.5)
 
     tell("One trigger starts the whole job. Watch the live log.\nNo human input until the receipt is ready.")
     run_id = start_run(page, "Run collision demo")
@@ -78,11 +138,31 @@ def record(page, desk, address, engine, started):
     collision = current_run(desk, run_id, "collision", "complete")
     assert collision["output"]["after"]["start"] == "2026-12-01T15:30:00Z"
     assert collision["output"]["after"]["outbox_count"] == 1
+    hosted = any(e["kind"] == "INTENT" and e["data"]["accepted"] for e in collision["events"])
+    fallback = any(e["kind"] == "INTENT_FALLBACK" for e in collision["events"])
+    if engine == "hosted":
+        assert hosted or fallback, "The hosted path did not record a verdict or a fallback."
+    clash = next(event["data"] for event in collision["events"] if event["kind"] == "COLLISION")
+    assert clash["writer_pid"] != collision["events"][0]["data"]["agent_pid"]
     page.locator("#timeline").evaluate("el => { const row = el.querySelector('[data-kind=COLLISION]'); el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - 28; }")
-    tell("15:00 became busy after selection. The write gate blocked it.\nRebook re-read availability and booked 15:30 instead.", 7)
+    tell("A second process booked 15:00 after Rebook selected it.\nThe write gate blocked the stale slot. Rebook found 15:30.", 4)
+    page.locator(".slot.stale").click()
+    expect(page.locator("#slot-title")).to_contain_text("Slot taken")
+    tell("Select the blocked slot to inspect its time and why it was rejected.\nThe calendar still shows the previous and updated meeting times.", 5)
+    page.get_by_role("button", name="Close slot details").click()
+    if fallback:
+        tell("The hosted tool was unavailable. Rebook continued because\nthe message independently passed the offline intent rules.", 5)
     page.get_by_text("Read the sandbox reply", exact=True).click()
     verify_browser(page)
     tell("The new invite keeps the original UID. The reply quotes both local times.\nVerify receipt replays the slot checks and validates the actual files.", 8)
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Download proof ZIP").click()
+    proof = download.value.path().read_bytes()
+    upload_proof(page, proof, "original.zip", "Proof ZIP verified")
+    tell("Download the proof and check it without using the run's database.\nThe original invite and reply match the receipt.", 5)
+    altered = edit_invite(proof, collision["output"]["after"]["start"], clash["start"])
+    upload_proof(page, altered, "time-edited.zip", "Proof ZIP failed verification")
+    tell("Change just DTSTART in the exported invite back to 15:00.\nThe verifier rejects the edited evidence.", 7)
 
     if engine == "hosted":
         page.locator(".engine-options summary").click()
@@ -111,9 +191,10 @@ def record(page, desk, address, engine, started):
     tell(f"Stopped in {outcome['stop_ms']} ms. The tool did not complete.\nCalendar version 0. Zero new outbox messages.", 7)
     assert desk.store.run(stopped["id"]) == stopped
     verify_browser(page)
-    tell("Rebook · Agentware 2026 / Inbox & Calendar\nTry: python -m rebook serve · No account needed for the sandbox.", 6)
+    together = record_chat(page, desk, tell)
+    tell("Rebook · Agentware 2026 / Inbox & Calendar\nTry your own words or an edited email at the desk.", 5)
     marks.append((time.monotonic() - started, ""))
-    return marks, {"demo-collision": collision, "demo-counterfactual": mutated, "demo-stop": stopped}
+    return marks, {"chat-demo-collision": collision, "chat-demo-counterfactual": mutated, "chat-demo-stop": stopped, **together}
 
 
 def capture(output, traces, engine):
@@ -126,8 +207,8 @@ def capture(output, traces, engine):
             thread.start()
             try:
                 browser = playwright.chromium.launch()
-                context = browser.new_context(viewport={"width": 1360, "height": 900}, device_scale_factor=1,
-                                              record_video_dir=str(tmp), record_video_size={"width": 1360, "height": 900},
+                context = browser.new_context(viewport={"width": 1440, "height": 940}, device_scale_factor=1,
+                                              record_video_dir=str(tmp), record_video_size={"width": 1440, "height": 940},
                                               reduced_motion="reduce")
                 started = time.monotonic()
                 page = context.new_page()
@@ -142,16 +223,18 @@ def capture(output, traces, engine):
                 desk.close()
         write_captions(marks, tmp / "captions.srt")
         # Caption band below the real capture; no inserted frames within a run.
-        style = "FontName=Segoe UI,FontSize=10,Alignment=2,MarginV=3,PrimaryColour=&H00FDF9EF,OutlineColour=&H004A2A22,Outline=1,Shadow=0"
-        video_filter = f"pad=iw:ih+84:0:0:color=0x252d50,subtitles=captions.srt:force_style='{style}'"
+        style = "FontName=Segoe UI,FontSize=10,Alignment=2,MarginV=3,PrimaryColour=&H00F2FAF3,OutlineColour=&H002B3312,Outline=1,Shadow=0"
+        video_filter = f"pad=iw:ih+84:0:0:color=0x173b32,subtitles=captions.srt:force_style='{style}'"
         subprocess.run(["ffmpeg", "-n", "-loglevel", "error", "-i", "browser.webm", "-vf", video_filter,
                         "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-                        str((output / "rebook-demo.mp4").resolve())], cwd=tmp, check=True)
-        (output / "rebook-demo.srt").write_bytes((tmp / "captions.srt").read_bytes())
+                        str((output / "rebook-chat-demo.mp4").resolve())], cwd=tmp, check=True)
+        (output / "rebook-chat-demo.srt").write_bytes((tmp / "captions.srt").read_bytes())
         for name, run in runs.items():
             export_run(desk.store, run, traces / name)
         print(json.dumps({name: {"id": run["id"], "engine": run["engine"], "state": run["state"],
-                                 "stop_ms": run["output"].get("stop_ms")} for name, run in runs.items()}, indent=2))
+                                  "stop_ms": run["output"].get("stop_ms"),
+                                  "hosted_verdict": any(event["kind"] == "INTENT" for event in run["events"])}
+                          for name, run in runs.items()}, indent=2))
 
 
 if __name__ == "__main__":

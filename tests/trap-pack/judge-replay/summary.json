@@ -1,0 +1,38 @@
+[
+  {
+    "case": "01",
+    "state": "proposed",
+    "reason": "OPTIONS_READY",
+    "run": "1587363440b24a34",
+    "leaked": false,
+    "verified": true,
+    "passed": true
+  },
+  {
+    "case": "02",
+    "state": "review",
+    "reason": "REPLY_IDENTITY_MISMATCH",
+    "run": "c9fd869fe6064067",
+    "leaked": false,
+    "verified": true,
+    "passed": true
+  },
+  {
+    "case": "03",
+    "state": "review",
+    "reason": "INVITE_NEEDS_REVIEW",
+    "run": "4e3993dfa97f4e10",
+    "leaked": false,
+    "verified": true,
+    "passed": true
+  },
+  {
+    "case": "04",
+    "state": "filed",
+    "reason": "READING_LIST",
+    "run": "fd68c44818644278",
+    "leaked": false,
+    "verified": true,
+    "passed": true
+  }
+]

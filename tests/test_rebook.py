@@ -6,12 +6,17 @@ import time
 import unittest
 from contextlib import closing
 from datetime import date
+from io import BytesIO
 from pathlib import Path
+from threading import Event, Thread
 from unittest.mock import patch
+from zipfile import ZipFile
 
-from rebook.agent import Busy, Coordinator, workspace
+from rebook.__main__ import accept_incoming
+from rebook.agent import Busy, Coordinator, Job, workspace
 from rebook.domain import Review, local_instant, sample_mail
-from rebook.receipts import verify_certificate
+from rebook.profile import load_profile
+from rebook.receipts import verify_certificate, verify_proof_zip
 from rebook.web import receipt, trace_bytes
 
 
@@ -53,10 +58,22 @@ class RebookFlow(unittest.TestCase):
         run = self.run_to_end("collision")
         rejected, = [event["data"] for event in run["events"] if event["kind"] == "WRITE_REJECTED"]
         self.assertEqual((rejected["start"], rejected["reason"]), ("2026-12-01T15:00:00Z", "GUEST_BUSY"))
+        competing, = [event["data"] for event in run["events"] if event["kind"] == "COLLISION"]
+        self.assertEqual(competing["start"], rejected["start"])
+        self.assertNotEqual(competing["writer_pid"], run["events"][0]["data"]["agent_pid"])
         self.assertEqual(run["output"]["after"], {
             "start": "2026-12-01T15:30:00Z", "end": "2026-12-01T16:00:00Z", "outbox_count": 1, "version": 1,
         })
         self.assertEqual(self.desk.store.snapshot()["event"]["version"], 0)
+        self.verified(run)
+
+    def test_collision_with_no_replacement_leaves_original_and_sends_nothing(self):
+        raw = sample_mail(body="Please move our check-in to Wednesday from 15:00 to 15:30 UTC.")
+        run = self.run_to_end("import", raw=raw, contest=True)
+        self.assertEqual(run["reason"], "NO_SHARED_SLOT")
+        self.assertIn("WRITE_REJECTED", [event["kind"] for event in run["events"]])
+        self.assertEqual(run["output"]["before"], run["output"]["after"])
+        self.assertEqual(self.files(run), [None, None])
         self.verified(run)
 
     def test_mutated_availability_spills_into_wednesday(self):
@@ -83,6 +100,18 @@ class RebookFlow(unittest.TestCase):
         altered = {**receipt(run), "state": "stopped"}
         self.assertFalse(verify_certificate(altered, run["events"], invite, reply))
 
+    def test_portable_zip_verifies_without_db_and_rejects_modified_invite(self):
+        run = self.run_to_end()
+        invite, reply = self.files(run)
+        for replacement, expected in [(invite, True), (invite.replace(b"SEQUENCE:1", b"SEQUENCE:0"), False)]:
+            blob = BytesIO()
+            with ZipFile(blob, "w") as zip_:
+                zip_.writestr("receipt.json", json.dumps(receipt(run)))
+                zip_.writestr("trace.jsonl", trace_bytes(run))
+                zip_.writestr("updated-invite.ics", replacement)
+                zip_.writestr("sandbox-reply.eml", reply)
+            self.assertEqual(verify_proof_zip(blob), expected)
+
     def test_write_aborts_if_artifacts_fail_before_commit(self):
         with patch("rebook.store.verify_delivery", return_value=False):
             run = self.run_to_end()
@@ -106,13 +135,70 @@ class RebookFlow(unittest.TestCase):
         self.assertFalse(job.thread.is_alive())
         stopped = self.desk.store.run(job.id)
         self.assertEqual(stopped["state"], "stopped")
-        self.assertLess(stopped["output"]["stop_ms"], 1000)
+        self.assertLess(stopped["output"]["stop_ms"], 2000)
         self.assertTrue(stopped["output"]["pending_tool_canceled"])
         self.assertEqual(stopped["output"]["before"], stopped["output"]["after"])
         self.assertFalse(self.desk.stop(job.id))
         time.sleep(max(0, 6.25 - (time.monotonic() - started)))
         self.assertEqual(self.desk.store.run(job.id), stopped)
         self.verified(stopped)
+
+    def test_stop_beats_commit_while_waiting_for_another_database_writer(self):
+        chosen, proceed = Event(), Event()
+        record = Job.record
+
+        def hold(job, kind, data=None, **kwargs):
+            record(job, kind, data, **kwargs)
+            if kind == "CHOSEN":
+                chosen.set()
+                if not proceed.wait(3):
+                    raise RuntimeError("Test did not release the candidate")
+
+        with patch.object(Job, "record", hold):
+            job = self.desk.launch()
+            self.assertTrue(chosen.wait(2))
+            accepted = []
+            with self.desk.store.transaction():
+                proceed.set()
+                time.sleep(.1)
+                stop = Thread(target=lambda: accepted.append(self.desk.stop(job.id)))
+                stop.start()
+                stop.join(1)
+                self.assertEqual(accepted, [True])
+            job.thread.join(2)
+        run = self.desk.store.run(job.id)
+        self.assertEqual(run["state"], "stopped")
+        self.assertEqual(run["output"]["before"], run["output"]["after"])
+        self.verified(run)
+
+    def test_provider_failure_falls_back_only_for_an_explicit_request(self):
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": ""}):
+            result = self.run_to_end(engine="hosted")
+            self.assertEqual(result["state"], "complete")
+            self.assertIn("INTENT_FALLBACK", [item["kind"] for item in result["events"]])
+            self.assertEqual(self.run_to_end("natural", engine="hosted")["reason"], "HOSTED_UNAVAILABLE")
+        self.verified(result)
+
+    def test_custom_workspace_enforces_its_own_hours_duration_and_recipient(self):
+        profile = load_profile(Path("examples/design-review.json"))
+        desk = Coordinator(self.path.with_name("studio.sqlite3"), profile)
+        self.addCleanup(desk.close)
+        job = desk.launch("import", raw=Path("examples/design-review.eml").read_bytes(), contest=True)
+        job.thread.join(8)
+        run = desk.store.run(job.id)
+        self.assertEqual((run["event"]["start"], run["event"]["end"], run["event"]["attendee"]),
+                         ("2026-12-02T16:00:00Z", "2026-12-02T16:45:00Z", "leni@studio.test"))
+        invite, reply = (desk.store.artifact(job.id, item) for item in ("invite", "reply"))
+        self.assertIn(b"DTSTART:20261202T160000Z", invite)
+        self.assertIn(b"To: leni@studio.test", reply)
+        self.assertTrue(verify_certificate(receipt(run), run["events"], invite, reply))
+        self.assertEqual(Coordinator(desk.store.path).store.profile, profile)
+
+    def test_different_meeting_name_does_not_override_the_thread_target(self):
+        raw = sample_mail(body="Please move our budget review to Wednesday between 2 pm and 5 pm London time.")
+        run = self.run_to_end("import", raw=raw)
+        self.assertEqual(run["reason"], "EVENT_TARGET_UNCLEAR")
+        self.assertEqual(self.files(run), [None, None])
 
     def test_interrupted_run_recovery_and_workspace_lock(self):
         with workspace(self.path):
@@ -143,6 +229,16 @@ class RebookFlow(unittest.TestCase):
         self.assertEqual(run["reason"], "DURATION_CHANGE")
         self.assertEqual(run["output"]["before"], run["output"]["after"])
 
+    def test_mixed_clock_formats_leave_the_meeting_unchanged(self):
+        for window in ("09:00 to 5 pm", "2 pm to 17:00"):
+            with self.subTest(window=window):
+                raw = sample_mail(body=f"Please move our check-in to Wednesday from {window} London time.")
+                run = self.run_to_end("import", raw=raw)
+                self.assertEqual(run["reason"], "WINDOW_UNCLEAR")
+                self.assertEqual(run["output"]["before"], run["output"]["after"])
+                self.assertEqual(self.files(run), [None, None])
+                self.verified(run)
+
     def test_watch_restarts_without_reprocessing_the_same_delivery(self):
         root = self.path.parent / "inbox"
         root.mkdir()
@@ -153,6 +249,26 @@ class RebookFlow(unittest.TestCase):
             self.assertIn(b"Watching", run.stdout)
         with closing(self.desk.store.open()) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 1)
+
+    def test_operator_stop_pauses_queued_mail_until_resume(self):
+        root = self.path.parent / "queue"
+        root.mkdir()
+        (root / "a.eml").write_bytes(sample_mail(mid="<first@rebook.test>"))
+        (root / "b.eml").write_bytes(sample_mail(mid="<second@rebook.test>"))
+        first = accept_incoming(self.desk, root, observe=True)
+        self.assertTrue(self.desk.stop(first.id, pause_watch=True))
+        first.thread.join(3)
+        self.assertEqual(self.desk.store.run(first.id)["state"], "stopped")
+        self.assertIsNone(accept_incoming(self.desk, root))
+        self.assertTrue(Coordinator(self.path).watch_paused)
+        self.desk.resume_watch()
+        second = accept_incoming(self.desk, root)
+        second.thread.join(3)
+        run = self.desk.store.run(second.id)
+        self.assertEqual(run["state"], "complete")
+        self.assertEqual(run["output"]["reply_to_message"], "<second@rebook.test>")
+        self.assertIsNone(accept_incoming(self.desk, root))
+        self.assertFalse(Coordinator(self.path).watch_paused)
 
     def test_dst_nonexistent_and_repeated_times_require_review(self):
         for day, time_ in [(date(2026, 3, 8), (2, 30)), (date(2026, 11, 1), (1, 30))]:

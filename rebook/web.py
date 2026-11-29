@@ -4,21 +4,25 @@ import json
 import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import uuid4
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from .agent import Busy
-from .domain import AS_OF, DEMO_BODY, GUEST_ZONE, HOST_ZONE, MAX_MAIL, NATURAL_BODY, SCENARIOS, stamp
-from .receipts import canonical, verify_certificate
+from .domain import DEMO_BODY, MAX_MAIL, NATURAL_BODY, SCENARIOS, sample_mail, stamp
+from .receipts import ARTIFACTS, MAX_PROOF_FILE, canonical, verify_certificate, verify_proof_zip
 
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/desk.css": ("desk.css", "text/css; charset=utf-8"),
     "/desk.js": ("desk.js", "text/javascript; charset=utf-8"),
+    "/chat.js": ("chat.js", "text/javascript; charset=utf-8"),
     "/mark.svg": ("mark.svg", "image/svg+xml"),
+    "/public-sans.woff2": ("public-sans.woff2", "font/woff2"),
 }
-RUN_PATH = re.compile(r"/api/run/([a-f0-9]{16})(?:/(trace|invite|reply|receipt|verify|stop))?")
-ARTIFACTS = {"invite": ("updated-invite.ics", "text/calendar"), "reply": ("sandbox-reply.eml", "message/rfc822")}
+RUN_PATH = re.compile(r"/api/run/([a-f0-9]{16})(?:/(trace|invite|reply|receipt|verify|stop|bundle))?")
 
 
 def can_host():
@@ -37,11 +41,16 @@ def trace_bytes(run):
 class DeskServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, coordinator):
+    def __init__(self, port, coordinator, *, scan_inbox=None):
         self.coordinator = coordinator
+        self.scan_inbox = scan_inbox
         self.assets = {route: ((Path(__file__).parent / "static" / name).read_bytes(), kind)
                        for route, (name, kind) in ASSETS.items()}
         super().__init__(("127.0.0.1", port), DeskHandler)
+
+    def service_actions(self):
+        if self.scan_inbox:
+            self.scan_inbox()
 
 
 class DeskHandler(BaseHTTPRequestHandler):
@@ -106,11 +115,21 @@ class DeskHandler(BaseHTTPRequestHandler):
             self.send(200, data, kind)
             return
         coordinator = self.server.coordinator
+        if path == "/api/sample-email" and not coordinator.store.profile:
+            data = sample_mail(mid=f"<sample-{uuid4().hex}@rebook.test>")
+            self.send(200, data, "message/rfc822", "sample-reschedule.eml")
+            return
+        if path == "/api/chat":
+            self.json(200, coordinator.store.conversation())
+            return
         if path == "/api/view":
             runs = coordinator.store.latest()
             self.json(200, {**coordinator.store.snapshot(), "history": runs, "reading": coordinator.store.reading(),
-                            "body": DEMO_BODY, "natural_body": NATURAL_BODY, "scenarios": SCENARIOS, "hosted_available": can_host(),
-                            "as_of": stamp(AS_OF), "host_zone": HOST_ZONE, "guest_zone": GUEST_ZONE})
+                            "body": DEMO_BODY, "natural_body": NATURAL_BODY, "scenarios": SCENARIOS,
+                            "hosted_available": can_host() and not coordinator.store.profile,
+                            "custom": coordinator.store.profile is not None, "live_clock": coordinator.live_clock,
+                            "as_of": stamp(coordinator.now()), "watching": self.server.scan_inbox is not None,
+                            "watch_paused": coordinator.watch_paused})
             return
         match = RUN_PATH.fullmatch(path)
         if not match:
@@ -133,6 +152,18 @@ class DeskHandler(BaseHTTPRequestHandler):
             invite, reply = (coordinator.store.artifact(run_id, key) for key in ("invite", "reply"))
             self.json(200, {"valid": verify_certificate(receipt(run), run["events"], invite, reply), "tail": run["tail"],
                             "checks": ["trace chain", "decision replay", "outcome" if not invite else "calendar and MIME bytes"]})
+        elif action == "bundle":
+            if run["state"] == "running":
+                self.json(409, {"error": "The run is still active."})
+                return
+            buffer = BytesIO()
+            with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as proof:
+                proof.writestr("receipt.json", canonical(receipt(run)) + "\n")
+                proof.writestr("trace.jsonl", trace_bytes(run))
+                for key, (filename, _) in ARTIFACTS.items():
+                    if data := coordinator.store.artifact(run_id, key):
+                        proof.writestr(filename, data)
+            self.send(200, buffer.getvalue(), "application/zip", f"rebook-{run_id}.zip")
         elif action == "trace":
             self.send(200, trace_bytes(run), "application/x-ndjson", f"{run_id}.jsonl")
         elif action == "receipt":
@@ -144,6 +175,30 @@ class DeskHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         coordinator = self.server.coordinator
         try:
+            if path == "/api/chat":
+                raw = json.loads(self.get_body(8192, "application/json"))
+                if not isinstance(raw, dict) or set(raw) != {"id", "text"}:
+                    raise ValueError("Send a chat message with an ID and text.")
+                value = coordinator.chat_message(raw["id"], raw["text"])
+                self.json(202 if value["run"] else 200, value)
+                return
+            if path == "/api/chat/new":
+                self.get_body(32, "application/json")
+                self.json(200, coordinator.reset_chat())
+                return
+            if path == "/api/proof":
+                raw = self.get_body(MAX_PROOF_FILE, "application/zip")
+                try:
+                    valid = verify_proof_zip(BytesIO(raw))
+                except (OSError, ValueError, KeyError, BadZipFile, RuntimeError):
+                    valid = False
+                self.json(200, {"valid": valid})
+                return
+            if path == "/api/watch/resume" and self.server.scan_inbox:
+                self.get_body(32, "application/json")
+                coordinator.resume_watch()
+                self.json(200, {"watch_paused": False})
+                return
             if path == "/api/inbox":
                 job = coordinator.launch("import", raw=self.get_body(MAX_MAIL, "message/rfc822"), observe=True)
             elif path == "/api/run":
@@ -162,11 +217,12 @@ class DeskHandler(BaseHTTPRequestHandler):
                     self.json(404, {"error": "Path not found."})
                     return
                 self.get_body(32, "application/json")
-                ok = coordinator.stop(match[1])
+                ok = coordinator.stop(match[1], pause_watch=self.server.scan_inbox is not None)
                 self.json(202 if ok else 409, {"accepted": True} if ok else {"error": "The run already ended."})
                 return
             self.json(202, {"id": job.id})
         except Busy as exc:
             self.json(409, {"error": str(exc)})
-        except (ValueError, UnicodeError, TimeoutError):
-            self.json(400, {"error": "Check the input, format, and size. Imported mail must be an .eml under 48 KB."})
+        except (ValueError, UnicodeError, TimeoutError) as exc:
+            self.json(400, {"error": str(exc) if path.startswith("/api/chat") and not isinstance(exc, (UnicodeError, json.JSONDecodeError))
+                            else "Check the input, format, and size. Imported mail must be an .eml under 48 KB."})

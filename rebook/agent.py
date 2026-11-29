@@ -10,10 +10,13 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
-from .domain import (AS_OF, Review, SCENARIOS, Stopped, compile_request, evaluate, proposal_busy,
-                     read_mail, requested_duration, sample_mail, stamp, utc, windows_json)
+from . import chat
+from .domain import (AS_OF, Review, SCENARIOS, Stopped, blocks_for, compile_request, digest, evaluate, person,
+                     proposal_busy, read_mail, requested_duration, sample_mail, stamp, utc, windows_json)
 from .hosted import MODEL
 from .store import Store
 
@@ -47,14 +50,21 @@ def workspace(path):
 
 
 class Coordinator:
-    def __init__(self, path):
+    def __init__(self, path, profile=None):
         self.store = Store(path)
-        self.store.initialize()
+        self.store.initialize(profile)
+        self.live_clock = self.store.profile is not None and self.store.profile["as_of"] is None
         self.gate = threading.Lock()
         self.current = None
+        self.watch_paused = self.store.inbox_paused()
 
-    def launch(self, scenario="desk", *, raw=None, engine="rules", busy_until=None, observe=False):
-        if scenario not in SCENARIOS or engine not in {"rules", "hosted"}:
+    def now(self):
+        if self.live_clock:
+            return utc(stamp(datetime.now(UTC)))
+        return utc(self.store.profile["as_of"]) if self.store.profile else AS_OF
+
+    def launch(self, scenario="desk", *, raw=None, engine="rules", busy_until=None, observe=False, contest=False, watched=False):
+        if scenario not in SCENARIOS or scenario == "chat" or engine not in {"rules", "hosted"}:
             raise ValueError("Unknown scenario or engine")
         if busy_until not in {None, "15:00", "15:30", "16:00", "16:30", "17:00"}:
             raise ValueError("Choose a displayed guest availability time")
@@ -62,27 +72,77 @@ class Coordinator:
             raise ValueError("Imported mail stays on the offline rules path")
         if scenario == "import" and raw is None:
             raise ValueError("Choose an email file")
+        if self.store.profile and (scenario != "import" or busy_until):
+            raise ValueError("Choose an email addressed to this workspace's calendar.")
+        if contest and scenario != "import":
+            raise ValueError("The judge challenge expects an email file.")
         with self.gate:
+            if watched and self.watch_paused:
+                raise Busy("Watched inbox is paused.")
             if self.current and not self.current.finished:
                 raise Busy("A run is active. Stop it or wait for it to finish.")
-            job = Job(self, scenario, raw if raw is not None else sample_mail(scenario), engine, busy_until, observe)
-            try:
-                job.before = self.store.start(job.id, job.lane, scenario, engine, job.raw, busy_until)
-            except sqlite3.IntegrityError as exc:
-                raise Busy("A run is active in this workspace.") from exc
-            self.current = job
-            job.thread.start()
-            return job
+            job = Job(self, scenario, raw if raw is not None else sample_mail(scenario), engine, busy_until, observe, contest)
+            return self._start_job(job, busy_until)
 
-    def stop(self, run_id):
+    def _start_job(self, job, busy_until=None, *, turn=None):
+        try:
+            job.before = self.store.start(job.id, job.lane, job.scenario, job.engine, job.raw, busy_until, turn=turn)
+        except sqlite3.IntegrityError as exc:
+            raise Busy("A run is active in this workspace.") from exc
+        self.current = job
+        job.thread.start()
+        return job
+
+    def chat_message(self, identifier, text, *, observe=True):
+        if not isinstance(identifier, str) or not re.fullmatch(r"[a-f0-9]{32}", identifier):
+            raise ValueError("Send a valid message ID.")
+        chat.clean(text)
+        with self.gate:
+            previous = self.store.chat_turn(identifier)
+            if previous:
+                if previous["input_sha"] != digest(text.encode()):
+                    raise ValueError("That message ID belongs to a different request.")
+                run_id = previous["run"]
+            else:
+                if self.current and not self.current.finished:
+                    raise Busy("Wait for the active run to finish, or stop it first.")
+                drafted = chat.interpret(text, self.store.chat_draft(), self.store.snapshot(), self.now())
+                if "plan" in drafted:
+                    job = Job(self, "chat", text.encode(), "rules", None, observe, False, plan=drafted["plan"])
+                    run_id = self._start_job(job, turn=(identifier, text, drafted["draft"])).id
+                else:
+                    self.store.save_chat_note(identifier, text, drafted["draft"], drafted["message"])
+                    run_id = None
+        return {**self.store.conversation(), "run": run_id}
+
+    def reset_chat(self):
+        with self.gate:
+            if self.current and not self.current.finished:
+                raise Busy("Wait for the active run to finish, or stop it first.")
+            self.store.clear_chat_draft()
+        return self.store.conversation()
+
+    def stop(self, run_id, *, pause_watch=False):
         with self.gate:
             job = self.current
             if not job or job.id != run_id or job.finished:
                 return False
+            if pause_watch:
+                self.watch_paused = True
             if not job.cancel.is_set():
                 job.stop_at = time.monotonic()
                 job.cancel.set()
+                if job.child is not None:
+                    job.canceled_tool = kill_if_running(job.child)
             return True
+
+    def resume_watch(self):
+        with self.gate:
+            if self.current and not self.current.finished:
+                raise Busy("Wait for the stopped run to settle.")
+            with self.store.transaction() as db:
+                self.store.pause_inbox(db, False)
+            self.watch_paused = False
 
     def close(self):
         job = self.current
@@ -91,19 +151,35 @@ class Coordinator:
             job.thread.join()
 
 
+def kill_if_running(child):
+    if child.poll() is not None:
+        return False
+    try:
+        child.kill()
+        return True
+    except OSError:
+        if child.poll() is None:
+            raise
+        return False
+
+
 class Job:
-    def __init__(self, manager, scenario, raw, engine, busy_until, observe):
+    def __init__(self, manager, scenario, raw, engine, busy_until, observe, contest, *, plan=None):
         self.manager = manager
         self.store = manager.store
         self.id = uuid.uuid4().hex[:16]
-        self.lane = "desk" if scenario in {"desk", "import"} and not busy_until else self.id
+        self.lane = "desk" if scenario in {"desk", "import", "chat"} and not busy_until else self.id
         self.scenario, self.raw, self.engine = scenario, raw, engine
+        self.plan = plan
+        self.contest = contest or scenario == "collision"
+        self.now = manager.now()
         self.observe = observe
         self.before = None
         self.stop_at = None
         self.cancel = threading.Event()
         self.finished = False
         self.canceled_tool = False
+        self.child = None
         self.thread = threading.Thread(target=self.run, name=f"rebook-{self.id}")
 
     def checkpoint(self, seconds=0):
@@ -116,44 +192,47 @@ class Job:
         self.checkpoint(0.38 if pause and self.observe else 0)
 
     def settle(self, state, kind, reason, *, mail=None, **extra):
-        with self.manager.gate:
+        with self.store.transaction() as db, self.manager.gate:
             if self.cancel.is_set():
                 state, kind, reason = "stopped", "STOPPED", "OPERATOR_STOP"
                 extra = {"stop_ms": round((time.monotonic() - self.stop_at) * 1000),
                          "pending_tool_canceled": self.canceled_tool}
+                if self.manager.watch_paused:
+                    self.store.pause_inbox(db, True)
+                    extra["inbox_paused"] = True
                 mail = None
-            self.store.settle(self.id, self.lane, state, kind, reason, {"before": self.before, **extra}, mail)
+            self.store.settle(db, self.id, self.lane, state, kind, reason, {"before": self.before, **extra}, mail)
+            db.commit()
             self.finished = True
 
     def run_child(self, command, *, payload=None, env=None, tool, timeout):
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        started = time.monotonic()
-        self.checkpoint()
         child_env = {name: os.environ[name] for name in OS_VARS if name in os.environ}
         child_env.update(env or {})
-        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              env=child_env, creationflags=flags) as child:
+        with self.manager.gate:
+            self.checkpoint()
+            child = self.child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                  stderr=subprocess.DEVNULL, env=child_env, creationflags=flags)
+        with child:
             try:
                 self.record("TOOL_WAIT", {"tool": tool}, pause=False)
-                while True:
-                    self.checkpoint()
-                    if time.monotonic() - started > timeout:
-                        raise Review("TOOL_TIMEOUT")
-                    try:
-                        result, _ = child.communicate(input=payload, timeout=0.04)
-                        break
-                    except subprocess.TimeoutExpired:
-                        payload = None
+                try:
+                    result, _ = child.communicate(input=payload, timeout=timeout)
+                except subprocess.TimeoutExpired as exc:
+                    raise Review("TOOL_TIMEOUT") from exc
                 self.checkpoint()
                 if child.returncode != 0:
                     raise Review("HOSTED_UNAVAILABLE" if tool == "hosted_intent" else "TOOL_UNAVAILABLE")
                 return result
             except BaseException:
-                if child.poll() is None:
-                    child.kill()
-                    child.communicate()
-                    self.canceled_tool = self.cancel.is_set()
+                with self.manager.gate:
+                    killed = kill_if_running(child)
+                    self.canceled_tool = self.canceled_tool or (killed and self.cancel.is_set())
+                child.communicate()
                 raise
+            finally:
+                with self.manager.gate:
+                    self.child = None
 
     def model_intent(self, body, window):
         key = os.environ.get("OPENROUTER_API_KEY", "").strip()
@@ -180,9 +259,28 @@ class Job:
         self.record("CALENDARS", board)
         return board
 
+    def move_windows(self, mail, event):
+        title = event["title"]
+        if self.engine == "rules":
+            return compile_request(mail, self.now, event_title=title)
+        try:
+            return compile_request(mail, self.now, self.model_intent, event_title=title)
+        except Review as unavailable:
+            if str(unavailable) not in {"HOSTED_UNAVAILABLE", "TOOL_TIMEOUT"}:
+                raise
+            try:
+                windows = compile_request(mail, self.now, event_title=title)
+            except Review:
+                raise unavailable from None
+            self.record("INTENT_FALLBACK", {"reason": str(unavailable), "engine": "rules"})
+            return windows
+
     def run(self):
         try:
-            self.process()
+            if self.plan is None:
+                self.process()
+            else:
+                self.process_chat()
         except Stopped:
             self.settle("stopped", "STOPPED", "OPERATOR_STOP")
         except Review as exc:
@@ -197,7 +295,7 @@ class Job:
         mail = read_mail(self.raw)
         self.record("MAIL_PARSED", {"plain_text_only": True, "html_skipped": mail.skipped_html,
                                     "hidden_html_indicator": mail.hidden_html, "calendar_attachment": mail.has_calendar})
-        event = self.store.snapshot(self.lane)["event"]
+        board = self.store.snapshot(self.lane)
         if mail.reply_mismatch:
             raise Review("REPLY_IDENTITY_MISMATCH")
         previous = self.store.previous(self.lane, mail.key)
@@ -215,16 +313,32 @@ class Job:
         if mail.thread is None:
             self.propose(mail)
             return
-        if (mail.recipient, mail.sender, mail.thread) != (event["organizer"], event["attendee"], event["thread"]):
+        event = next((item for item in chat.meetings(board) if item["thread"] == mail.thread), None)
+        thread_source = "original_invite"
+        if not event:
+            event = chat.by_uid(board, self.store.reply_parent_uid(self.lane, mail.thread))
+            thread_source = "previous_outbox_message"
+        if not event or (event["organizer"], event["attendee"]) != (mail.recipient, mail.sender):
             raise Review("THREAD_SCOPE")
-        if not mail.message_id.lower().endswith("@rebook.test>") or "agw-canary-" in mail.message_id.lower():
+        mail = replace(mail, thread=event["thread"])
+        if not re.fullmatch(r"<[a-z0-9_.+-]+@[a-z0-9.-]+\.test>", mail.message_id, re.I | re.ASCII) or "agw-canary-" in mail.message_id.lower():
             raise Review("THREAD_SCOPE")
+        if utc(event["start"]) <= self.now:
+            raise Review("EVENT_EXPIRED")
         if re.search(r"\b\d[\d.]*\s*-?\s*(?:hours?|minutes?)\b", mail.body, re.I):
             if requested_duration(mail.body) != utc(event["end"]) - utc(event["start"]):
                 raise Review("DURATION_CHANGE")
-        self.record("AUTHORITY", {"existing_attendee": True, "existing_thread": True, "may_change": ["start", "end"]})
-        windows = compile_request(mail, AS_OF, self.model_intent if self.engine == "hosted" else None)
-        self.record("REQUEST", {"mode": "move", "as_of": stamp(AS_OF), "windows": windows_json(windows)})
+        self.record("AUTHORITY", {"existing_attendee": True, "existing_thread": True, "thread_source": thread_source, "may_change": ["start", "end"]})
+        windows = self.move_windows(mail, event)
+        self.record("REQUEST", {"mode": "move", "as_of": stamp(self.now), "windows": windows_json(windows), "target": event["uid"]})
+        self.schedule(event, windows, mail=mail)
+
+    def process_chat(self):
+        self.record("CHAT_PARSED", {"action": self.plan["action"], "minutes": self.plan["minutes"]})
+        self.record("REQUEST", {"mode": "chat", "as_of": stamp(self.now), "windows": self.plan["windows"], "plan": self.plan})
+        self.schedule(None, None)
+
+    def schedule(self, event, windows, *, mail=None):
         first_read = None
         if self.scenario == "stop":
             first_read = json.loads(self.run_child(
@@ -234,32 +348,54 @@ class Job:
             self.record("TOOL_DONE", {"tool": "delayed_calendar_read"})
         for attempt in range(1, 4):
             board = self.calendars(first_read if attempt == 1 else None)
-            if board["event"] != event:
+            scan_time = self.manager.now() if self.manager.live_clock else self.now
+            if self.plan:
+                event = chat.context(self.plan, board)[0]
+            elif event not in chat.meetings(board):
                 raise Review("EVENT_CHANGED")
-            candidates = evaluate(windows, board["busy"], event, AS_OF)
-            self.record("SCAN", {"attempt": attempt, "candidates": candidates})
+            if event and utc(event["start"]) <= scan_time:
+                raise Review("EVENT_EXPIRED")
+            candidates = (chat.scan(self.plan, board, scan_time) if self.plan else
+                          evaluate(windows, blocks_for(board, event), event, scan_time))
+            self.record("SCAN", {"attempt": attempt, "at_used": stamp(scan_time), "candidates": candidates})
+            if self.plan and self.plan["action"] == "availability":
+                choices = chat.options(candidates)
+                if not choices:
+                    raise Review("NO_SHARED_SLOT")
+                self.settle("proposed", "PROPOSED", "OPTIONS_READY", options=choices, minutes=self.plan["minutes"],
+                            zone=self.plan["zone"], shared_calendars=True)
+                return
             slot = next((slot for slot in candidates if slot["reason"] == "OPEN"), None)
             if not slot:
                 raise Review("NO_SHARED_SLOT")
             self.record("CHOSEN", {"attempt": attempt, "slot": slot})
-            with self.manager.gate:
+            if self.contest and attempt == 1:
+                self.run_child([sys.executable, "-m", "rebook.worker", "reserve", str(self.store.path), self.id],
+                               payload=b"\n", tool="competing_booking", timeout=5)
+            # SQLite can wait on another writer. Keep stop available until this short commit boundary.
+            with self.store.transaction() as db, self.manager.gate:
                 self.checkpoint()
-                if self.scenario == "collision" and attempt == 1:
-                    self.store.inject_collision(self.id, self.lane, slot)
-                if self.store.commit_move(self.id, self.lane, event, slot, windows, mail, AS_OF):
+                if self.plan:
+                    applied = self.store.commit_chat(db, self.id, self.lane, self.plan, slot, self.now, live_clock=self.manager.live_clock)
+                else:
+                    applied = self.store.commit_move(db, self.id, self.lane, event, slot, windows, mail, self.now,
+                                                     live_clock=self.manager.live_clock)
+                db.commit()
+                if applied:
                     self.finished = True
                     return
             self.record("REPLAN", {"attempt": attempt, "reason": "AVAILABILITY_CHANGED"})
         raise Review("UNSTABLE_CALENDAR")
 
     def propose(self, mail):
-        windows = compile_request(mail, AS_OF, proposal=True)
+        windows = compile_request(mail, self.now, proposal=True)
         duration = requested_duration(mail.body)
         self.record("REQUEST", {"mode": "proposal", "minutes": int(duration.total_seconds() // 60),
-                                "as_of": stamp(AS_OF), "windows": windows_json(windows)})
+                                "as_of": stamp(self.now), "windows": windows_json(windows)})
         board = self.calendars()
         current = board["event"]
-        candidates = evaluate(windows, proposal_busy(board), None, AS_OF, duration=duration, guest_zone=windows[0].zone)
+        candidates = evaluate(windows, proposal_busy(board), None, self.now, duration=duration,
+                              guest_zone=windows[0].zone, host_policy=person(current, "host"))
         self.record("SCAN", {"attempt": 1, "candidates": candidates})
         options = [slot for slot in candidates if slot["reason"] == "OPEN"][:3]
         if not options:

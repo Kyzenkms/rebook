@@ -1,0 +1,88 @@
+1
+00:00:00,000 --> 00:00:04,463
+Rebook | “Can we move this?”
+One email. Two calendars. One verified update.
+
+2
+00:00:04,493 --> 00:00:08,966
+Maya gives two afternoon windows in London.
+The original meeting still sits at 16:00 Tuesday.
+
+3
+00:00:08,996 --> 00:00:16,009
+One trigger starts the whole job. Watch the live log.
+No human input until the receipt is ready.
+
+4
+00:00:16,039 --> 00:00:20,046
+A second process booked 15:00 after Rebook selected it.
+The write gate blocked the stale slot. Rebook found 15:30.
+
+5
+00:00:20,076 --> 00:00:25,274
+Select the blocked slot to inspect its time and why it was rejected.
+The calendar still shows the previous and updated meeting times.
+
+6
+00:00:25,304 --> 00:00:33,635
+The new invite keeps the original UID. The reply quotes both local times.
+Verify receipt replays the slot checks and validates the actual files.
+
+7
+00:00:33,665 --> 00:00:38,702
+Download the proof and check it without using the run's database.
+The original invite and reply match the receipt.
+
+8
+00:00:38,732 --> 00:00:45,847
+Change just DTSTART in the exported invite back to 15:00.
+The verifier rejects the edited evidence.
+
+9
+00:00:45,877 --> 00:00:53,925
+What if Maya is busy through 17:00 on Tuesday?
+Change one input in an isolated copy of the calendar.
+
+10
+00:00:53,955 --> 00:00:59,970
+Same request, different calendars: Wednesday at 15:00.
+No change to the main desk.
+
+11
+00:01:00,000 --> 00:01:07,244
+Separate stop drill. A read-only calendar tool has a six-second delay.
+Stop while the tool is pending.
+
+12
+00:01:07,274 --> 00:01:14,409
+Stopped in 5 ms. The tool did not complete.
+Calendar version 0. Zero new outbox messages.
+
+13
+00:01:14,439 --> 00:01:18,578
+Try your own words in Scheduling chat.
+This request leaves out the time.
+
+14
+00:01:18,608 --> 00:01:25,603
+Rebook asks for one missing detail and remembers the day and length.
+
+15
+00:01:25,633 --> 00:01:30,727
+The new meeting is saved at 15:00.
+The chat links to the same audit and invitation as an inbox run.
+
+16
+00:01:30,757 --> 00:01:38,700
+Now edit the sample email to request the time chat just booked.
+Import it and check whether both channels see the same calendar.
+
+17
+00:01:38,730 --> 00:01:43,703
+The edited email cannot double-book that time.
+The calendar and outbox stay unchanged in this run.
+
+18
+00:01:43,733 --> 00:01:48,721
+Rebook · Agentware 2026 / Inbox & Calendar
+Try your own words or an edited email at the desk.

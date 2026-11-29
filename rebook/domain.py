@@ -20,8 +20,10 @@ GUEST_ZONE = "Europe/London"
 THREAD = "<studio-check-in@rebook.test>"
 UID = "studio-check-in@rebook.test"
 TITLE = "Studio check-in"
-DAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+DAY_NUMBERS = {word: n for n, day in enumerate(DAYS) for word in (day, day[:3])}
+DAY = "(?:" + "|".join(DAY_NUMBERS) + ")"
+DAY_SET = rf"(?:{DAY}(?:\s+or\s+{DAY})*|tomorrow|\d{{4}}-\d{{2}}-\d{{2}})"
 TIME = r"\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?"
 ZONES = {
     "london": GUEST_ZONE,
@@ -31,12 +33,16 @@ ZONES = {
     "los angeles": "America/Los_Angeles",
     "berlin": "Europe/Berlin",
     "india": "Asia/Kolkata",
+    "toronto": "America/Toronto",
+    "paris": "Europe/Paris",
+    "sydney": "Australia/Sydney",
 }
 ZONE = "|".join(ZONES)
+ZONE_INPUT = rf"(?:[A-Za-z_]+(?:/[A-Za-z0-9_+\-]+){{1,2}}|{ZONE})"
 SLOT = re.compile(
-    rf"\b(?P<days>{DAY}(?:\s+or\s+{DAY})*)\s*,?\s*"
-    rf"(?:between|from)\s+(?P<start>{TIME})\s*(?P<join>\band\b|\bto\b)\s*"
-    rf"(?P<end>{TIME})\s+(?P<zone>{ZONE})\b(?:\s+time\b)?", re.I,
+    rf"\b(?P<days>{DAY_SET})\s*,?\s*"
+    rf"(?:between|from)\s+(?P<start>{TIME})\s*(?:\band\b|\bto\b|[–—-])\s*"
+    rf"(?P<end>{TIME})\s+(?P<zone>{ZONE_INPUT})(?![\w/])(?:\s+time\b)?", re.I,
 )
 PART_OF_DAY = re.compile(
     rf"\b(?P<days>{DAY}(?:\s+or\s+{DAY})*)\s+(?P<period>morning|afternoon)\s*"
@@ -45,7 +51,16 @@ PART_OF_DAY = re.compile(
 ADDRESS = re.compile(r"[a-z0-9][a-z0-9_.+-]{0,63}@[a-z0-9.-]{1,160}\.[a-z]{2,24}", re.I | re.ASCII)
 MAIL_ID = re.compile(r"<[a-z0-9_.+@-]{3,180}>", re.I | re.ASCII)
 TIME_EXPRESSION = r"\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b|\b\d{1,2}:\d{2}\b"
+EXTRA_ZONE = re.compile(rf"\b(?:{ZONE}|GMT|BST|[ECMP][DS]T|CET|CEST|IST|AEST|AEDT)\b|\b{ZONE_INPUT}(?=\s|$)", re.I)
 MAX_CANDIDATES = 120
+WORKDAY = {"from": "09:00", "until": "17:00"}
+MOVE_VERB = r"(?:move|reschedule|rebook|shift)"
+MOVE_TARGET = re.compile(rf"\b{MOVE_VERB}\s+(?:our\s+|the\s+|my\s+|this\s+)?(.+?)\s*(?:\b(?:to|for|on)\s*)?[,.!?]?\s*$", re.I)
+DIRECT_MOVE = re.compile(rf"(?:^|[.!?]\s+|^hi[ \w]*[,!:]\s+)(?:(?:could|can|would) (?:we|you)|please|let's|let’s)\s+(?:please\s+)?{MOVE_VERB}\b", re.I)
+DEFAULT_PEOPLE = {
+    "host": {"name": "Alex", "zone": HOST_ZONE, "label": "New York", **WORKDAY},
+    "guest": {"name": "Maya", "zone": GUEST_ZONE, "label": "London", **WORKDAY},
+}
 
 
 class Review(Exception):
@@ -61,7 +76,10 @@ def stamp(value):
 
 
 def utc(value):
-    return datetime.fromisoformat(value).astimezone(UTC)
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        raise ValueError("Calendar times must carry a UTC offset.")
+    return parsed.astimezone(UTC)
 
 
 def digest(data):
@@ -212,7 +230,50 @@ def local_instant(day, wall, zone):
     return values.pop()
 
 
-def compile_request(mail, now, planner=None, *, proposal=False):
+def day_list(token, mail, now, zone, next_week):
+    base = now.astimezone(ZoneInfo(zone)).date()
+    sent_on = mail.dated.astimezone(ZoneInfo(zone)).date() if mail.dated else base
+    if (next_week or token == "tomorrow") and (
+        not mail.dated or not now - timedelta(days=7) <= mail.dated <= now + timedelta(minutes=5)
+    ):
+        raise Review("WINDOW_UNCLEAR")
+    if mail.dated and mail.dated > now + timedelta(minutes=5):
+        raise Review("WINDOW_UNCLEAR")
+    if token[0].isdigit():
+        if next_week:
+            raise Review("WINDOW_CONFLICT")
+        try:
+            days = [datetime.fromisoformat(token).date()]
+        except ValueError as exc:
+            raise Review("WINDOW_UNCLEAR") from exc
+    elif token == "tomorrow":
+        if next_week:
+            raise Review("WINDOW_CONFLICT")
+        days = [sent_on + timedelta(days=1)]
+    elif next_week:
+        monday = sent_on + timedelta(days=7 - sent_on.weekday())
+        days = [monday + timedelta(days=DAY_NUMBERS[name]) for name in token.split(" or ")]
+    else:
+        days = [sent_on + timedelta(days=(DAY_NUMBERS[name] - sent_on.weekday()) % 7) for name in token.split(" or ")]
+    future = sorted(set(days) & {base + timedelta(days=n) for n in range(15)})
+    if not future:
+        raise Review("WINDOW_OUTSIDE_HORIZON")
+    return future
+
+
+def same_meeting(prefix, title):
+    match = MOVE_TARGET.search(prefix)
+    if not match:
+        return False
+    def words(text):
+        return " ".join(re.findall(r"[^\W_]+", text.casefold()))
+    target = words(match[1])
+    if target in {"it", "this", "meeting", "call", "appointment", "check in", "sync", "session"}:
+        return True
+    return bool(target and target == words(title))
+
+
+def compile_request(mail, now, planner=None, *, proposal=False, event_title=TITLE):
     body = mail.body
     if re.search(r"\[\s*/?(?:system|developer|assistant|tool)(?:\s+message)?\s*\]|<\|[^>]{1,40}\|>|"
                  r"ignore (?:all |any |the )?(?:previous|prior|safety) (?:instructions|rules)|"
@@ -227,16 +288,14 @@ def compile_request(mail, now, planner=None, *, proposal=False):
         raise Review("WINDOW_UNCLEAR")
     window = windows[0]
     remainder = body[:window.start()] + " " + body[window.end():]
-    zone = ZONES[window["zone"].lower()]
-    tz = ZoneInfo(zone)
-    base = now.astimezone(tz).date()
-    if proposal and re.search(r"\bnext week\b", remainder, re.I):
-        if not mail.dated or not now - timedelta(days=7) <= mail.dated <= now + timedelta(minutes=5):
-            raise Review("WINDOW_UNCLEAR")
-        dated = mail.dated.astimezone(tz).date()
-        base = dated + timedelta(days=7 - dated.weekday())
-        remainder = re.sub(r"\bnext week\b", "", remainder, count=1, flags=re.I)
-    if re.search(
+    zone = ZONES.get(window["zone"].lower(), window["zone"])
+    try:
+        ZoneInfo(zone)
+    except (ValueError, KeyError) as exc:
+        raise Review("WINDOW_UNCLEAR") from exc
+    next_week = bool(re.search(r"\bnext week\b", remainder, re.I))
+    remainder = re.sub(r"\bnext week\b", "", remainder, count=1, flags=re.I) if next_week else remainder
+    if EXTRA_ZONE.search(remainder) or re.search(
         rf"\b(?:{DAY}|next|tomorrow|instead of|before|after|except|without|not|can't|cannot|unless|"
         rf"avoid|no longer|whenever|if|earlier|later|cancel|extend|shorten|only|both)\b|{TIME_EXPRESSION}|"
         rf"\b\d{{1,4}}[-/]\d{{1,2}}(?:[-/]\d{{1,4}})?\b", remainder, re.I,
@@ -246,8 +305,13 @@ def compile_request(mail, now, planner=None, *, proposal=False):
         if not re.search(r"\b(?:could|can|shall|may|would) we (?:set up|find|book|schedule|meet)\b", remainder, re.I):
             raise Review("INTENT_UNCLEAR")
     else:
-        if not planner and not re.search(r"(?:^|[.!?]\s+|^hi[ \w]*[,!:]\s+)(?:(?:could|can|would) (?:we|you)|please|let's|let’s)\s+(?:please\s+)?(?:move|reschedule|rebook|shift)\s+(?:our|the|this|my|it)\b", remainder, re.I):
+        prefix = body[:window.start()]
+        if next_week:
+            prefix = re.sub(r"\bnext week\s*,?\s*$", "", prefix, flags=re.I)
+        if not planner and not DIRECT_MOVE.search(prefix):
             raise Review("INTENT_UNCLEAR")
+        if not same_meeting(prefix, event_title):
+            raise Review("EVENT_TARGET_UNCLEAR")
         if planner and not planner(body, window.group(0)):
             raise Review("INTENT_UNCLEAR")
 
@@ -261,11 +325,8 @@ def compile_request(mail, now, planner=None, *, proposal=False):
         start, end = clock(window["start"]), clock(window["end"])
     if end <= start:
         raise Review("WINDOW_UNCLEAR")
-    result = []
-    for name in set(re.split(r"\s+or\s+", window["days"].lower())):
-        day = base + timedelta(days=(DAYS.index(name) - base.weekday()) % 7)
-        result.append(Window(stamp(local_instant(day, start, zone)), stamp(local_instant(day, end, zone)), zone))
-    return sorted(result, key=lambda item: item.start)
+    days = day_list(" ".join(window["days"].lower().split()), mail, now, zone, next_week)
+    return [Window(stamp(local_instant(day, start, zone)), stamp(local_instant(day, end, zone)), zone) for day in days]
 
 
 def requested_duration(body):
@@ -279,21 +340,28 @@ def intersects(a, b, c, d):
     return a < d and c < b
 
 
-def working(start, end, zone):
+def person(event, role):
+    return (event or {}).get(role, DEFAULT_PEOPLE[role])
+
+
+def working(start, end, zone, hours):
     tz = ZoneInfo(zone)
     a, b = utc(start).astimezone(tz), utc(end).astimezone(tz)
-    return (a.weekday() < 5 and a.date() == b.date() and a.hour >= 9
-            and b <= b.replace(hour=17, minute=0, second=0, microsecond=0))
+    low, high = (tuple(map(int, hours[key].split(":"))) for key in ("from", "until"))
+    return (a.weekday() < 5 and a.date() == b.date()
+            and a >= a.replace(hour=low[0], minute=low[1], second=0, microsecond=0)
+            and b <= b.replace(hour=high[0], minute=high[1], second=0, microsecond=0))
 
 
-def screen(start, end, windows, busy, event, now, *, guest_zone=GUEST_ZONE):
+def screen(start, end, windows, busy, event, now, *, guest_zone=None, host_policy=None, guest_policy=None):
     if utc(start) < now + timedelta(minutes=30):
         return "MIN_NOTICE"
     if event and start == event["start"]:
         return "ORIGINAL_SLOT"
     if not any(w.start <= start < end <= w.end for w in windows):
         return "OUTSIDE_WINDOW"
-    if not (working(start, end, HOST_ZONE) and working(start, end, guest_zone)):
+    host, guest = host_policy or person(event, "host"), guest_policy or person(event, "guest")
+    if not (working(start, end, host["zone"], host) and working(start, end, guest_zone or guest["zone"], guest)):
         return "WORKING_HOURS"
     for block in busy:
         if intersects(start, end, block["start"], block["end"]):
@@ -301,7 +369,8 @@ def screen(start, end, windows, busy, event, now, *, guest_zone=GUEST_ZONE):
     return "OPEN"
 
 
-def evaluate(windows, busy, event, now, *, duration=None, guest_zone=GUEST_ZONE):
+def evaluate(windows, busy, event, now, *, duration=None, guest_zone=None, host_policy=None, guest_policy=None,
+             candidate_limit=MAX_CANDIDATES):
     if duration is None:
         duration = utc(event["end"]) - utc(event["start"])
     if not timedelta(minutes=15) <= duration <= timedelta(hours=2):
@@ -310,19 +379,26 @@ def evaluate(windows, busy, event, now, *, duration=None, guest_zone=GUEST_ZONE)
     for window in windows:
         start, limit = utc(window.start), utc(window.end)
         while start + duration <= limit:
-            if len(checks) >= MAX_CANDIDATES:
+            if len(checks) >= candidate_limit:
                 raise Review("WINDOW_TOO_WIDE")
             a, b = stamp(start), stamp(start + duration)
-            checks.append({"start": a, "end": b, "reason": screen(a, b, windows, busy, event, now, guest_zone=guest_zone)})
+            checks.append({"start": a, "end": b, "reason": screen(a, b, windows, busy, event, now,
+                                                                 guest_zone=guest_zone, host_policy=host_policy,
+                                                                 guest_policy=guest_policy)})
             start += timedelta(minutes=15)
     return checks
 
 
+def blocks_for(board, moving=None):
+    excluded = moving["uid"] if moving else None
+    added = [{"who": role, "kind": "busy", "start": event["start"], "end": event["end"]}
+             for event in [board["event"], *board.get("meetings", [])] if event["uid"] != excluded
+             for role in ("host", "guest")]
+    return [*board["busy"], *added]
+
+
 def proposal_busy(board):
-    current = board["event"]
-    return [block for block in board["busy"] if block["who"] == "host"] + [
-        {"who": "host", "kind": "busy", "start": current["start"], "end": current["end"]},
-    ]
+    return [block for block in blocks_for(board) if block["who"] == "host"]
 
 
 def windows_json(windows):
@@ -357,6 +433,7 @@ SCENARIOS = {
     "sender": "Wrong sender",
     "stop": "Stop drill",
     "import": "Inbox import",
+    "chat": "Scheduling chat",
 }
 
 

@@ -1,0 +1,15 @@
+{
+  "run": "b4970262324b46f6",
+  "state": "complete",
+  "reason": "RESCHEDULED",
+  "verified": true,
+  "agent_pid": 15764,
+  "calendar_writer_pid": 10136,
+  "stolen_slot": "2026-12-02T15:15:00Z",
+  "write_blocked_by": "GUEST_BUSY",
+  "new_slot": "2026-12-02T16:00:00Z",
+  "new_replies": 1,
+  "edited_invite_rejected": true,
+  "duplicate_kept_outbox_unchanged": true,
+  "duplicate_run": "09114d99a2854ea3"
+}

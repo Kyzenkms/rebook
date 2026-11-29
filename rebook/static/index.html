@@ -2,91 +2,261 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f5ef">
-  <title>Rebook — Meeting desk</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#173b32">
+  <title>Meeting desk · Rebook</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="/public-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/desk.css">
   <script src="/desk.js" defer></script>
+  <script src="/chat.js" defer></script>
 </head>
 <body>
-  <a class="skip" href="#desk">Skip to meeting desk</a>
-  <header class="masthead">
-    <div class="wrap topbar">
-      <a class="brand" href="#desk"><img src="/mark.svg" alt="" width="38" height="38"><span>rebook<small>Meeting operations</small></span></a>
-      <nav aria-label="Workspace"><a href="#desk" aria-current="location">Desk</a><a href="#lab">Test lab</a><a href="#history">Run history</a></nav>
-      <span class="sandbox"><span aria-hidden="true"></span> Local sandbox</span>
+  <svg class="sprite" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" focusable="false">
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h3m3 0h2"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></symbol>
+    <symbol id="i-lab" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v6l-5 8.5A2.3 2.3 0 0 0 7 21h10a2.3 2.3 0 0 0 2-3.5L14 9V3m-6 11h8"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7m2-5v5l3 2"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M8 16 19 5M10 5h9v9"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 12 7-12 7z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 4.8 3.2 17.6A1.6 1.6 0 0 0 4.6 20h14.8a1.6 1.6 0 0 0 1.4-2.4L13.7 4.8a2 2 0 0 0-3.4 0ZM12 9v4m0 3h.01"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></symbol>
+    <symbol id="i-stack" viewBox="0 0 24 24"><path d="m3 8 9-4 9 4-9 4-9-4Zm0 4 9 4 9-4m-18 4 9 4 9-4"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20.5 11.5a8 7.5 0 0 1-8 7.5 8.8 8.8 0 0 1-3.4-.7L4 20l1.3-4.2a7.1 7.1 0 0 1-1.8-4.3 8 7.5 0 0 1 8-7.5h1a8 7.5 0 0 1 8 7.5Z"/><path d="M8 11.5h8"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-7 18-4-7-7-4 18-7ZM10 14 21 3"/></symbol>
+  </svg>
+
+  <a class="skip" href="#main-content">Skip to meeting desk</a>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#desk" aria-label="Rebook meeting desk">
+        <img src="/mark.svg" alt="" width="36" height="36" fetchpriority="high">
+        <span>Rebook</span>
+      </a>
+      <nav class="primary-nav" aria-label="Workspace">
+        <a href="#desk" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><span>Meeting desk</span></a>
+        <a id="lab-nav" href="#lab"><svg class="icon" aria-hidden="true"><use href="#i-lab"/></svg><span>Test lab</span></a>
+        <a href="#history"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg><span>Run history</span></a>
+      </nav>
+      <div class="sidebar-foot">
+        <svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>
+        <div><strong>Local sandbox</strong><span>Invite and reply stay here.</span></div>
+      </div>
+    </aside>
+
+    <div class="app-body">
+      <header class="utility">
+        <div class="utility-path"><span>Workspace</span><svg class="icon path-chevron" aria-hidden="true"><use href="#i-chevron"/></svg><strong id="location-title">Meeting desk</strong></div>
+        <div class="utility-actions">
+          <div class="workspace-clock"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span id="clock-label" class="sr-only">Replay clock</span><time id="clock-value">Connecting…</time></div>
+          <span class="sandbox-tag" title="Calendar and mail writes stay in this local sandbox"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Sandbox</span>
+          <button id="stop" type="button" class="button stop" disabled><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg><span id="stop-label">Stop run</span></button>
+        </div>
+      </header>
+
+      <main id="main-content" class="workspace" tabindex="-1">
+        <noscript><p class="notice" data-tone="error">Enable JavaScript to run and inspect the local desk.</p></noscript>
+        <div id="desk" class="screen" data-screen>
+          <header class="page-heading">
+            <div><h1 id="title" tabindex="-1" data-screen-title>Meeting desk</h1><p>Move a meeting and verify the reply.</p></div>
+            <button id="import-button" class="button secondary" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Import .eml</button>
+            <input id="import-file" type="file" accept=".eml,message/rfc822" aria-label="Import .eml" hidden>
+          </header>
+
+          <div class="request-grid">
+          <section class="chat panel" aria-labelledby="chat-title">
+            <header class="panel-heading chat-heading">
+              <div><h2 id="chat-title"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg>Scheduling chat</h2><p id="chat-context">Loading workspace…</p></div>
+              <button id="chat-new" class="link-button" type="button" hidden>Start new request</button>
+            </header>
+            <div class="chat-body">
+              <div id="chat-empty" class="chat-empty">
+                <p>Book a meeting, move one, or check when you’re both free.</p>
+                <div id="chat-examples" class="chat-examples"></div>
+              </div>
+              <div id="chat-scroll" class="chat-scroll" role="region" aria-label="Scheduling conversation" tabindex="0" hidden>
+                <ol id="chat-log" class="chat-log" aria-label="Messages"></ol>
+              </div>
+              <p id="chat-announcement" class="sr-only" aria-live="polite"></p>
+            </div>
+            <form id="chat-form" class="chat-form">
+              <label for="chat-input" class="sr-only">Scheduling message</label>
+              <textarea id="chat-input" name="message" rows="1" maxlength="800" placeholder="Book a 30-minute design review…" aria-describedby="chat-hint" required disabled></textarea>
+              <button id="chat-send" class="button primary" type="submit" disabled><span>Send</span><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button>
+              <p id="chat-hint" class="chat-hint">Messages and calendar changes stay in this sandbox.</p>
+            </form>
+          </section>
+
+          <section class="inbox panel" aria-labelledby="inbox-title">
+            <header class="panel-heading inbox-heading">
+              <h2 id="inbox-title"><svg class="icon" aria-hidden="true"><use href="#i-mail"/></svg>Incoming request</h2>
+              <details class="engine-options" id="engine-options">
+                <summary><svg class="icon" aria-hidden="true"><use href="#i-stack"/></svg><span id="engine-caption">Offline rules</span><svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+                <div class="engine-popover">
+                  <label for="engine">Intent engine</label>
+                  <select id="engine" name="engine"><option value="rules">Offline rules</option><option value="hosted" disabled>Hosted AI · OpenRouter</option></select>
+                  <p id="engine-note">The hosted option needs a key and only reads the synthetic sample.</p>
+                  <button class="link-button" type="button" data-scenario="natural">Compare a less direct request</button>
+                </div>
+              </details>
+            </header>
+            <div class="mail">
+              <span class="avatar mail-avatar" id="mail-initials" aria-hidden="true">MP</span>
+              <div class="mail-copy">
+                <div class="mail-meta"><strong id="mail-from">Maya Patel</strong><span id="mail-subject">Re: Studio check-in</span><span id="mail-type" class="badge">Sample thread</span></div>
+                <blockquote id="mail-body">Could we move our Studio check-in to Tuesday or Wednesday, between 2 pm and 5 pm London time?</blockquote>
+                <span id="mail-reference" class="mail-reference mono" hidden></span>
+              </div>
+            </div>
+            <div class="inbox-toolbar" id="inbox-toolbar">
+              <div class="actions">
+                <button id="run-sample" type="button" class="button primary" disabled><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Process request</button>
+                <button id="run-collision" type="button" class="button secondary" disabled><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg>Run collision demo</button>
+                <a id="download-sample" class="text-link sample-link" href="/api/sample-email"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download editable .eml</a>
+              </div>
+            </div>
+            <div id="watch-status" class="watch-status" hidden>
+              <svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg><span id="watch-copy" role="status"></span>
+              <button id="resume-watch" class="link-button" type="button" hidden>Resume inbox</button>
+            </div>
+          </section>
+          </div>
+
+          <div class="desk-grid">
+            <section class="calendar panel" aria-labelledby="calendar-title">
+              <header class="panel-heading calendar-heading">
+                <div><h2 id="calendar-title">Shared availability</h2><p id="calendar-description">Both calendars in the same time zone.</p></div>
+                <div class="zone-toggle" role="group" aria-label="Display time zone">
+                  <button type="button" data-zone="guest" aria-pressed="true">London</button>
+                  <button type="button" data-zone="host" aria-pressed="false">New York</button>
+                </div>
+              </header>
+              <div class="calendar-content">
+                <div class="meeting-strip" id="meeting-strip">
+                  <span class="meeting-icon" aria-hidden="true"><svg class="icon"><use href="#i-calendar"/></svg></span>
+                  <div class="meeting-meta"><strong id="meeting-title">Studio check-in</strong><small id="meeting-hint">Loading calendar…</small></div>
+                  <strong id="meeting-time" class="meeting-time"></strong>
+                </div>
+                <div id="calendar-board" class="calendar-board" role="region" aria-label="Participant schedules" aria-busy="true" tabindex="-1">
+                  <div class="calendar-loading" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+                  <p class="sr-only">Loading both calendars.</p>
+                </div>
+                <ul class="legend" aria-label="Slot types">
+                  <li><span class="key meeting"></span>Meeting</li>
+                  <li><span class="key busy"></span>Busy</li>
+                  <li><span class="key focus"></span>Focus time</li>
+                  <li id="candidate-key" hidden><span class="key proposed"></span>Candidate</li>
+                  <li id="stale-key" hidden><span class="key stale"></span>Slot taken</li>
+                  <li id="previous-key" hidden><span class="key previous"></span>Previous slot</li>
+                </ul>
+                <div id="slot-inspection" class="slot-inspection" aria-live="polite" hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
+                  <div><strong id="slot-title"></strong><p id="slot-detail"></p></div>
+                  <button id="clear-slot" type="button" class="icon-button" aria-label="Close slot details"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+                </div>
+                <details id="workspace-meetings" class="slot-ledger workspace-meetings" hidden>
+                  <summary><span id="meeting-count">Workspace meetings</span><svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+                  <ul id="meeting-list" aria-label="Saved meetings"></ul>
+                </details>
+              </div>
+              <details id="decisions" class="decisions" hidden>
+                <summary><span id="decision-label">Inspect checked slots</span><svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+                <div id="candidate-list" class="candidate-list" role="region" aria-label="Checked candidate times" tabindex="0"></div>
+              </details>
+            </section>
+
+            <aside class="activity panel" aria-labelledby="activity-title">
+              <header class="panel-heading activity-heading">
+                <h2 id="activity-title"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Live activity</h2>
+                <span id="run-state" class="badge run-state" data-state="idle">Idle</span>
+              </header>
+              <div class="activity-body">
+                <div class="run-meta"><span id="run-tag" class="mono">Awaiting input</span><span id="run-cost">$0 external spend</span></div>
+                <ol id="run-stages" class="run-stages" aria-label="Run progress">
+                  <li data-stage="read"><span class="stage-marker" aria-hidden="true">1</span><span>Read request</span></li>
+                  <li data-stage="check"><span class="stage-marker" aria-hidden="true">2</span><span>Check calendars</span></li>
+                  <li data-stage="finish"><span class="stage-marker" aria-hidden="true">3</span><span>Verify outcome</span></li>
+                </ol>
+                <div class="log-heading"><h3>Decision log</h3><span id="event-count" class="badge" hidden></span></div>
+                <span id="live-step" class="sr-only" aria-live="polite"></span>
+                <ol id="timeline" class="timeline" aria-label="Latest run events" tabindex="0" hidden></ol>
+                <div id="rail-empty" class="log-empty"><svg class="icon" aria-hidden="true"><use href="#i-receipt"/></svg><p>Start a run to see each check here.</p></div>
+              </div>
+            </aside>
+          </div>
+
+          <section class="result panel" aria-labelledby="result-title">
+            <header class="panel-heading">
+              <h2 id="result-title" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-receipt"/></svg>Run receipt</h2>
+              <span id="result-state" class="badge" role="status" data-state="idle">No run yet</span>
+            </header>
+            <div id="result-content" class="result-content"></div>
+            <p id="verification" class="verification" role="status" hidden></p>
+            <div class="receipt-toolbar">
+              <div id="artifacts" class="artifacts" hidden>
+                <button class="button primary" id="verify" type="button"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Verify receipt</button>
+                <a id="bundle-link" class="button secondary"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download proof ZIP</a>
+                <details class="individual-files"><summary>Individual files<svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+                  <div><a id="invite-link" class="text-link">Invite .ics</a><a id="reply-link" class="text-link">Reply .eml</a><a id="trace-link" class="text-link">Trace .jsonl</a><a id="receipt-link" class="text-link">Receipt .json</a></div>
+                </details>
+              </div>
+              <button id="upload-proof" class="button quiet" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Check a proof ZIP</button>
+              <input id="proof-file" type="file" accept=".zip,application/zip" aria-label="Check a proof ZIP" hidden>
+            </div>
+          </section>
+        </div>
+
+        <section id="lab" class="screen" data-screen aria-labelledby="lab-title" hidden>
+          <header class="page-heading"><div><h1 id="lab-title" tabindex="-1" data-screen-title>Test lab</h1><p>Change the conditions and check what Rebook does next.</p></div><span class="badge isolation"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Isolated runs</span></header>
+          <div class="lab-grid">
+            <section class="panel lab-panel" aria-labelledby="availability-test">
+              <header class="panel-heading"><h2 id="availability-test"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>Change availability</h2></header>
+              <div class="lab-body">
+                <p>Extend Maya’s Tuesday booking. Rebook must find an opening that still works on both calendars.</p>
+                <div class="test-window"><span class="test-window-guest"><span class="avatar" aria-hidden="true">MP</span><span><strong>Maya’s Tuesday</strong><small>London time</small></span></span><span class="key busy" aria-hidden="true"></span></div>
+                <form id="busy-form"><label for="busy-until">Busy until</label><select id="busy-until" name="busy-until"><option>15:30</option><option>16:00</option><option>16:30</option><option>17:00</option></select><button class="button primary" type="submit">Run changed calendar</button></form>
+              </div>
+            </section>
+            <section class="panel lab-panel" aria-labelledby="boundary-title">
+              <header class="panel-heading"><h2 id="boundary-title">Try the boundaries</h2></header>
+              <div class="case-list">
+                <div class="test-case"><span class="case-icon"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg></span><div><h3>Wrong sender</h3><p>A stranger sends the same meeting request.</p><button class="link-button" type="button" data-scenario="sender">Run sender check</button></div></div>
+                <div class="test-case"><span class="case-icon"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg></span><div><h3>Unclear time</h3><p>The request says “sometime after lunch.”</p><button class="link-button" type="button" data-scenario="ambiguous">Try an ambiguous time request</button></div></div>
+                <div class="test-case"><span class="case-icon"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg></span><div><h3>Pending calendar read</h3><p>Wait for “Tool pending,” then press Stop run.</p><button class="link-button" type="button" data-scenario="stop">Start stop drill</button></div></div>
+              </div>
+            </section>
+          </div>
+          <p class="page-note"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Test runs use separate copies of the calendar and outbox.</p>
+        </section>
+
+        <section id="history" class="screen" data-screen aria-labelledby="history-title" hidden>
+          <header class="page-heading"><div><h1 id="history-title" tabindex="-1" data-screen-title>Run history</h1><p>Open a completed run to see the decisions and artifacts it left behind.</p></div><a class="button secondary" href="#desk">Back to desk<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a></header>
+          <section class="panel history-panel" aria-labelledby="recent-title">
+            <header class="panel-heading history-heading"><div><h2 id="recent-title">Recent runs</h2><p id="history-count" role="status">Loading runs…</p></div><div class="filter-field"><label for="history-filter">Outcome</label><select id="history-filter" name="outcome"><option value="all">All outcomes</option><option value="complete">Calendar updated</option><option value="review">Needs review</option><option value="stopped">Stopped</option><option value="other">Other outcomes</option></select></div></header>
+            <ul id="run-history" class="history-list" aria-label="Recent runs"></ul>
+          </section>
+          <details class="reading panel"><summary><svg class="icon" aria-hidden="true"><use href="#i-mail"/></svg><span>Reading folder</span><span id="reading-count" class="badge">0</span><svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></summary><div id="reading-folder"></div></details>
+        </section>
+      </main>
+
+      <footer class="footer"><span>Rebook <span aria-hidden="true">/</span> Agentware 2026</span><span id="workspace-title">Meeting desk</span></footer>
     </div>
-  </header>
-  <main id="desk" class="wrap">
-    <section class="intro" aria-labelledby="title">
-      <div>
-        <h1 id="title">The meeting desk<span>.</span></h1>
-        <p>From “can we move this?” to a checked calendar, updated invite, and a reply.</p>
-      </div>
-      <dl class="workspace-meta"><div><dt>Replay clock</dt><dd>30 Nov 2026 · 14:00 UTC</dd></div><div><dt>Workspace</dt><dd>Studio check-in</dd></div></dl>
-    </section>
-
-    <div class="workspace-grid">
-      <div class="workbench">
-        <section class="inbox paper" aria-labelledby="inbox-title">
-          <header class="panel-head"><div class="heading-label"><span class="number">01</span><h2 id="inbox-title">Incoming request</h2></div><span id="mail-type" class="stamp-label">Sample thread</span></header>
-          <div class="mail">
-            <span class="initials" id="mail-initials" aria-hidden="true">MP</span>
-            <div class="mail-copy"><strong id="mail-from">Maya Patel</strong><small id="mail-subject">Re: Studio check-in</small><blockquote id="mail-body">Could we move our Studio check-in to Tuesday or Wednesday, between 2 pm and 5 pm London time?</blockquote></div>
-          </div>
-          <div class="actions">
-            <button id="run-sample" type="button" class="button primary">Process request <span aria-hidden="true">▶</span></button>
-            <button id="run-collision" type="button" class="button">Run collision demo</button>
-            <label class="upload"><span>Import .eml</span><input id="import-file" type="file" accept=".eml,message/rfc822"></label>
-          </div>
-          <details class="engine-options"><summary>Intent engine: <span id="engine-caption">offline rules</span></summary><p>Rules need no key. The hosted option reads phrasing in sample mail only; date and write checks stay the same.</p><label for="engine">Engine</label> <select id="engine"><option value="rules">Offline rules</option><option value="hosted" disabled>Hosted AI · OpenRouter</option></select> <button class="link-button" type="button" data-scenario="natural">Compare a less direct request</button></details>
-          <p id="action-error" class="error" role="alert" hidden></p>
-        </section>
-
-        <section class="calendar paper" aria-labelledby="calendar-title">
-          <header class="panel-head calendar-head"><div class="heading-label"><span class="number">02</span><h2 id="calendar-title">Shared availability</h2></div><div class="zone" aria-label="Display time zone"><button type="button" data-zone="london" aria-pressed="true">London</button><button type="button" data-zone="ny" aria-pressed="false">New York</button></div></header>
-          <div class="calendar-content">
-            <div class="meeting-strip"><span><strong id="meeting-title">Studio check-in</strong><small id="meeting-hint">30-minute meeting</small></span><span id="meeting-time" class="mono">Tue 01 Dec · 16:00–16:30</span></div>
-            <div id="calendar-board" class="calendar-board" aria-label="Calendar blocks">Calendar data loads from the sandbox.</div>
-            <ul class="legend" aria-label="Calendar key"><li><span class="key busy"></span>Busy</li><li><span class="key focus"></span>Focus time</li><li><span class="key proposed"></span>Candidate</li><li><span class="key meeting"></span>Current meeting</li><li id="stale-key" hidden><span class="key stale"></span>Slot taken</li></ul>
-            <details id="decisions" class="decisions" hidden><summary id="decision-label">Inspect checked slots</summary><div id="candidate-list" class="candidate-list"></div></details>
-          </div>
-        </section>
-
-        <section class="result paper" aria-labelledby="result-title">
-          <header class="panel-head"><div class="heading-label"><span class="number">03</span><h2 id="result-title">Run receipt</h2></div><span id="result-state" class="stamp-label" role="status">No run yet</span></header>
-          <div id="result-content" class="result-content"><p>Process a request to see what changed and why.</p></div>
-          <div id="artifacts" class="artifacts" hidden><button class="button compact" id="verify" type="button">Verify receipt</button><a id="trace-link" class="text-link">Trace .jsonl</a><a id="receipt-link" class="text-link">Receipt .json</a><a id="invite-link" class="text-link">Invite .ics</a><a id="reply-link" class="text-link">Reply .eml</a></div>
-          <p id="verification" class="verification" aria-live="polite" hidden></p>
-        </section>
-      </div>
-
-      <aside class="rail" aria-labelledby="activity-title">
-        <div class="rail-head"><div><p class="rail-kicker">Run monitor</p><h2 id="activity-title">Live activity</h2></div><span id="run-state" class="run-state" data-state="idle">Idle</span></div>
-        <div class="rail-meta"><span id="run-tag">Awaiting input</span><span id="run-cost">$0 external spend</span></div>
-        <ol id="timeline" class="timeline" aria-label="Latest run events"></ol>
-        <div id="rail-empty" class="rail-empty"><svg viewBox="0 0 40 32" width="40" height="32" aria-hidden="true"><path d="M3 25V7h14M12 16h25M30 9l7 7-7 7M5 25h14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><p>Watch the agent check the thread, read both calendars, and try the first open slot.</p></div>
-        <div class="rail-end"><button id="stop" class="button stop" type="button" disabled><span aria-hidden="true">■</span> Stop run</button><p>Stops pending work before the write. Completed receipts stay intact.</p></div>
-      </aside>
-    </div>
-
-    <section id="lab" class="lab" aria-labelledby="lab-title">
-      <div class="section-intro"><div><h2 id="lab-title">Test the edge cases.</h2><p>Change the inputs and watch the policy make a different decision.</p></div><span class="stamp-label">Isolated fixtures</span></div>
-      <div class="experiments">
-        <article><span class="case-id">01 / Availability</span><h3>Hold Maya until later.</h3><p>Block her Tuesday calendar longer. The allocator must find the next overlap.</p><form id="busy-form"><label for="busy-until">Maya is busy until (London)</label><div><select id="busy-until"><option>15:30</option><option>16:00</option><option>16:30</option><option>17:00</option></select><button class="button" type="submit">Run changed calendar</button></div></form></article>
-        <article><span class="case-id">02 / Authority</span><h3>Send from the wrong address.</h3><p>Same meeting request, different sender. The organizer and attendee have to match the stored thread.</p><button class="button" type="button" data-scenario="sender">Run sender check</button></article>
-        <article><span class="case-id">03 / Cancellation</span><h3>Interrupt a pending call.</h3><p>A test calendar read takes six seconds. Wait for “Tool pending,” then press Stop run above.</p><button class="button" type="button" data-scenario="stop">Start stop drill</button></article>
-      </div>
-      <button class="link-button" type="button" data-scenario="ambiguous">Try an ambiguous time request</button>
-    </section>
-
-    <section id="history" class="history" aria-labelledby="history-title">
-      <div class="section-intro"><div><h2 id="history-title">Run history</h2><p>Open any receipt to inspect the inputs and decisions from that run.</p></div><a class="text-link" href="#desk">Back to desk</a></div>
-      <ul id="run-history" class="history-list"><li>No runs in this workspace yet.</li></ul>
-      <details class="reading"><summary>Reading folder <span id="reading-count">0</span></summary><div id="reading-folder"><p>List mail filed here never books or reschedules anything.</p></div></details>
-    </section>
-  </main>
-  <footer class="wrap footer"><span>Rebook / Agentware 2026</span><span>Synthetic calendars · No external delivery</span></footer>
+  </div>
+  <div id="notices" class="notice-dock" hidden>
+    <p id="action-error" class="notice" data-tone="error" role="alert" hidden></p>
+    <button id="retry-connection" type="button" class="button secondary" hidden>Reconnect</button>
+    <button id="dismiss-error" type="button" class="icon-button" aria-label="Dismiss error" hidden><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
 </body>
 </html>
