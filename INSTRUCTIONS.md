@@ -1,18 +1,8 @@
-# Rebook — Instructions
+# Rebook setup and commands
 
-Schedule from chat or email on one calendar. Rebook checks both
-participants' availability, blocks stale writes, and produces an
-invite and a receipt you can verify independently. This file is the
-complete setup and run guide. The default run costs **$0** and needs
-no API key.
+## Install
 
-## 1. Requirements
-
-- Python 3.11 or newer
-- Windows uses one pinned IANA time-zone package (in
-  `requirements.txt`); Linux and macOS use system time-zone data
-
-## 2. Install
+Use Python 3.11 or newer. If `python` is unavailable, use `py -3.11` on Windows or `python3` on macOS/Linux. Windows installs pinned IANA time-zone data; macOS/Linux use the system time-zone database.
 
 ```sh
 git clone https://github.com/Kyzenkms/rebook.git
@@ -20,147 +10,66 @@ cd rebook
 python -m pip install -r requirements.txt
 ```
 
-## 3. The judge challenge ($0, no key)
+An extracted source ZIP works too; run commands from the folder that contains this file. The default workflow costs $0 and needs no credentials.
+
+## Run the proof
 
 ```sh
-python -m rebook challenge --proof-dir .rebook/judge-proof
-python -m rebook verify .rebook/judge-proof/run
+python -m scripts.inbox_proof
+python -m scripts.inbox_proof --output .rebook/judge-inbox
+python -m scripts.inbox_proof --verify .rebook/judge-inbox
 ```
 
-The challenge starts from a fresh database. A separate process reads
-the actual first candidate slot and reserves it; Rebook must replan,
-write one reply, and ignore a second delivery of the same email. It
-then edits a copy of the exported invite and checks that
-verification **fails**. The proof directory holds both processes'
-receipts. Expected last line:
+The first command uses a temporary workspace and prints the result. The second retains new proof files; use a fresh output path. The last verifies the complete recorded exchange and restart with no access to its database. See the [judge order of operations](docs/JUDGE.md).
 
-```
-Receipt verified: trace, policy replay, and persisted outcome.
-```
-
-Bring a different meeting — the Toronto–Berlin example has different
-hours, focus time, and participants:
+## Open the local desk
 
 ```sh
-python -m rebook --profile examples/design-review.json challenge examples/design-review.eml
+python -m rebook serve
 ```
 
-If no valid slot remains, the correct outcome is no reply and no
-calendar write.
+Open <http://127.0.0.1:8765>. The default database is `.rebook/desk.sqlite3`; `--db PATH` before `serve` selects a separate workspace. `serve --port 8766` uses a different local port.
 
-## 4. Verify any recorded run
+- **Import .eml:** upload a message under 48 KiB with a plain-text body. Try [the busy-slot sample](examples/busy-slot.eml) to make a threaded offer. Messages asking to move an existing meeting need the configured sender, recipient, and invite or outbox thread.
+- **Scheduling chat:** ask “When are we both free on Wednesday afternoon?” Choose an opening and supply a meeting title. For a new booking, try “Book a 30-minute Design review on Wednesday” followed by “Between 2 and 5 pm London time.” Chat remembers a pending request across reloads; **Start new request** clears draft details.
+- **Test lab:** change guest availability, try a wrong sender or unclear time, or **Start stop drill** and press **Stop run** at “Tool pending.”
+- **Run history:** select a run to inspect its log and exact artifacts. The URL identifies the run on that workspace.
+
+## Watch for mail
+
+Create an empty `incoming` directory, then start the desk on a fresh database:
 
 ```sh
-python -m rebook verify traces/chat-demo-booking
+python -m rebook --db .rebook/watched.sqlite3 serve --watch incoming
 ```
 
-Works on any run directory or proof ZIP. The verifier needs no live
-database — it replays the trace and policy and compares them with
-the persisted outcome.
+Open the desk, then move a complete `.eml` into `incoming` from elsewhere on the same filesystem. An atomic rename prevents reading a partially transferred message. [Manual delivery and option-reply commands](docs/unattended-inbox.md#try-the-two-email-exchange).
 
-## 5. The desk (GUI)
+For a headless watcher, use `python -m rebook --db .rebook/watched.sqlite3 watch incoming`. Add `--once` to drain currently visible mail and exit. Keep source files in the inbox if you want unfinished deliveries retried after a process exit. A completed or intentionally stopped delivery is not repeated by the watcher. **Stop run** on a watched desk pauses the queue until **Resume inbox**, even after a restart. Use `watch incoming --resume` for a paused headless workspace. Reprocess an intentionally stopped file explicitly with `inbox FILE` or **Import .eml**.
+
+## Customize and challenge the calendar
 
 ```sh
-python -m rebook serve          # http://127.0.0.1:8765
+python -m rebook --profile examples/design-review.json challenge examples/design-review.eml --proof-dir .rebook/berlin-proof
+python -m rebook verify .rebook/berlin-proof/run
+python -m rebook --db .rebook/berlin.sqlite3 --profile examples/design-review.json serve --port 8766
 ```
 
-- **Run collision demo** — Tuesday 15:00 London is taken by another
-  process; Rebook commits 15:30 instead. Click a calendar block to
-  see what it means; switch between London and New York.
-- **Test lab** — block Maya until 17:00 Tuesday and watch the same
-  request move to Wednesday. Try an ambiguous request or a wrong
-  sender and see the review reason.
-- **Stop drill** — wait for the calendar tool to be pending and
-  press **Stop run** in the top bar. The run dies with no calendar
-  or outbox changes, and the terminal receipt verifies that.
-- **Run history** — filter by outcome, open any receipt, and use
-  **Download proof ZIP** to verify it (§4).
+The independent calendar writer takes 15:15 UTC; a verified 45-minute move to 16:00 UTC is expected. A trusted profile sets `.test` identities, original meeting, thread, working hours, time zones, and focus and busy intervals. `as_of` is the replay clock; set it to `null` and set future calendar dates to use system time. The workspace stores its profile; use a new database to load a different one.
 
-## 6. Book from chat
+Move requests accept an explicit time or range with a named zone, for example “Wednesday at 3:30 pm London time” or “Wednesday, 15:30–16:30 London time.” If a specific time is busy, a recognized attendee can receive up to three same-day alternatives in the local outbox. Reply `Option 2` to that offer’s Message-ID. An unclear, expired, or now-busy option leaves the meeting unchanged for review. Supported dates and windows are bounded by weekday working hours, at least 30 minutes of notice, and a two-week horizon.
 
-In **Scheduling chat**, type plain English:
-
-- "Book a 30-minute Design review on Wednesday." When Rebook asks
-  for a time, answer "Between 2 and 5 pm London time." The meeting
-  appears on the calendar and its invitation lands in the local
-  outbox.
-- "Actually, move it to Thursday at 3 pm." Chat remembers the last
-  meeting it booked or moved, keeping its duration and invitation
-  UID.
-- "When are we both free on Wednesday afternoon?" Pick an offered
-  slot and give it a title. Rebook rechecks availability before
-  booking; a lookup alone writes nothing.
-
-**Start new request** clears pending details without deleting
-meetings. Chat is processed offline; conversations and bookings
-survive reloads in the same workspace.
-
-## 7. Schedule from email
-
-Generate a sample request, then deliver it as a file:
+## Verify and test
 
 ```sh
-python -m rebook sample-email -o fresh.eml
+python -m rebook verify traces/inbox-proof/chosen
+python -m rebook verify PATH_TO_PROOF_ZIP
+python -m scripts.verify_all
+python -m scripts.verify_all --trap-zip PATH_TO_OFFICIAL_TRAP_PACK_ZIP
 ```
 
-- **Import** — upload any `.eml` in the desk (*Import .eml*). A
-  duplicate delivery of the same email is ignored.
-- **Watch a folder** — `python -m rebook serve --watch incoming`,
-  then move an `.eml` into `incoming/` on the same filesystem; the
-  desk follows the new run without a click. Headless:
-  `python -m rebook watch incoming`. Stop pauses the watched queue
-  until **Resume inbox**, even across desk restarts.
-- **Chat vs email, same calendar** — book a slot in chat, download
-  the editable `.eml`, change its body to ask for a conflicting
-  move, and import it: Rebook reports no opening and writes no
-  reply, because both inputs share one calendar.
+The proof verifier replays calendar policy and checks stored outputs against the trace and receipt. The last command includes the four [official in-track cases](tests/trap-pack/RESULTS.md). [Developer browser checks](docs/verification.md#browser-checks) use optional tooling, not needed for judging.
 
-Step-by-step reproduction of the unattended inbox run is in
-`docs/unattended-inbox.md`.
+## Optional hosted intent check
 
-## 8. A custom desk
-
-```sh
-python -m rebook --db .rebook/studio.sqlite3 --profile examples/design-review.json serve --port 8766
-```
-
-The trusted profile controls `.test` identities, the thread, the
-original event, work hours, focus blocks, and time zones. Set
-`as_of` to `null` to use the system clock. A profile initialises an
-empty database and persists across restarts; use a new database to
-load a different profile. An `.eml` cannot change the profile.
-
-## 9. Tests and workload
-
-```sh
-python -m unittest discover -s tests -v     # 27 regressions
-python -m tests.workload                    # hand-labeled workload results
-```
-
-## 10. Optional: hosted intent check
-
-Set `OPENROUTER_API_KEY` in your shell (see `.env.example`), select
-**Hosted AI** in the desk, or run:
-
-```sh
-python -m rebook demo --scenario natural --engine hosted
-```
-
-The model can only classify intent — one bounded call. Imported
-email and chat stay offline regardless.
-
-## 11. Boundaries
-
-- Each workspace has one configured organiser and attendee, one
-  persistent SQLite calendar, and a local outbox. There is no
-  Gmail/Exchange transport; imported `.eml` headers are not
-  provider-authenticated.
-- Rebook respects weekday work hours, a 30-minute minimum notice,
-  and a two-week scheduling window.
-- Unclear requests go to review with a stated reason — they are
-  never guessed into a calendar write.
-
-More detail: `AGENT.md` (workflow and write tools), `SAFETY.md`
-(permissions and exactly where Stop takes effect),
-`docs/verification.md` (rerunning the desk checks),
-`docs/submission.md` (the submission packet).
+Set `OPENROUTER_API_KEY` in your shell and run `python -m rebook demo --scenario natural --engine hosted`. The free `baidu/ernie-5.5-flash-preview:free` model can classify one built-in synthetic message; it cannot change the scheduling window or call tools. Failure falls back only when the offline rules independently accept the request. Imported mail, chat, and the watched demo stay offline. See [AGENT.md](AGENT.md) and [SAFETY.md](SAFETY.md).

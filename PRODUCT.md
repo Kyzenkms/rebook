@@ -12,7 +12,7 @@ Meeting organizers need to respond to requests without manually cross-checking t
 
 ## Product Purpose
 
-Move a two-person meeting from email to an updated calendar entry and a matching reply. The browser desk can also take plain-English requests to find shared availability, book a meeting, or move one. Both inputs use the same calendar and verified outbox. An unsuccessful run leaves the calendar unchanged and explains why it stopped.
+Move a two-person meeting from email to an updated calendar entry and a matching reply. If the requested time is busy, offer other times and check the selected option again before writing. The browser desk can also take plain-English requests to find shared availability, book a meeting, or move one. Both inputs use the same calendar and verified outbox.
 
 ## Positioning
 
@@ -28,7 +28,7 @@ No public mail transport, local AI models, or required API keys. Custom profiles
 
 ## Evidence on Hand
 
-The repo contains actual run receipts, recorded demos, official in-track Trap Pack results, and a repeatable scheduling workload. No organizer time-saving or production adoption claims have been measured.
+The repo contains actual run receipts, a recorded two-email exchange, a mixed-inbox restart drill, official in-track Trap Pack results, and a repeatable scheduling workload. No organizer time savings or production adoption were measured.
 
 ## Product Principles
 

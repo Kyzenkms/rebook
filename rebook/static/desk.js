@@ -24,10 +24,11 @@ const reasons = {
   THREAD_SCOPE: "The sender, mailbox, or thread doesn’t match this calendar.",
   MAIL_SIZE: "Choose a nonempty email under 48 KB.", MAIL_ENCODING: "Import an .eml with a readable plain-text message.",
   MAIL_ENVELOPE: "The email is missing valid sender, recipient, or message headers.",
-  WINDOW_UNCLEAR: "Ask for a specific day, time range, and time zone.",
+  WINDOW_UNCLEAR: "Ask for a specific day, time or time range, and time zone.",
   WINDOW_CONFLICT: "The message gives conflicting timing details. Ask which times work.",
   UNSUPPORTED_REQUEST: "The request asks for an action outside this calendar’s scope.",
   REPLY_IDENTITY_MISMATCH: "From and Reply-To don’t match. Check the sender before replying.",
+  AUTOMATED_MAIL: "Rebook won’t send a scheduling reply to an automated message.",
   INVITE_INVALID_DATE: "The invite contains an impossible date.", INVITE_REVERSED_TIME: "The invite ends before it starts.",
   INVITE_ZONE_CONFLICT: "The invite and email give different time zones.", INVITE_TIME_UNREADABLE: "The invite has missing or unreadable times.",
   INVITE_OUTSIDE_SCOPE: "Review the attached calendar invitation before accepting it.", INVITE_NEEDS_REVIEW: "The attached invite needs a correction.",
@@ -36,6 +37,9 @@ const reasons = {
   TOOL_TIMEOUT: "A tool didn’t answer in time. Try another run.", TOOL_UNAVAILABLE: "The calendar tool didn’t return a usable response.",
   EVENT_CHANGED: "The original invite changed during the run. Review the new version before trying again.",
   MESSAGE_ID_CONFLICT: "A previously handled message ID arrived with different content.",
+  OFFER_NOT_FOUND: "This reply doesn’t reference a saved offer in this workspace.",
+  OFFER_CHOICE_UNCLEAR: "Reply to the offer with one option number, such as Option 2.",
+  OFFER_STALE: "The meeting changed since the offer. Ask for new times.",
   UNSTABLE_CALENDAR: "Availability kept changing. Try again when the calendars settle.",
   DURATION_UNSUPPORTED: "Rebook needs a single meeting duration between 15 and 120 minutes.",
   WINDOW_TOO_WIDE: "Narrow the requested time range to reduce the number of candidate slots.",
@@ -410,7 +414,7 @@ function renderCandidates() {
 function eventWords({kind, data}) {
   const slotTime = (slot) => `${day(slot.start)} · ${time(slot.start)}`;
   switch (kind) {
-    case "RECEIVED": return ["Request received", data.scenario === "chat" ? "Scheduling chat · offline" : data.scenario === "import" ? "Imported email · offline" : data.engine === "rules" ? "Offline rules" : "Hosted intent check"];
+    case "RECEIVED": return ["Request received", data.watched ? "Watched inbox · offline" : data.scenario === "chat" ? "Scheduling chat · offline" : data.scenario === "import" ? "Imported email · offline" : data.engine === "rules" ? "Offline rules" : "Hosted intent check"];
     case "MAIL_PARSED": return ["Read plain text", data.hidden_html_indicator ? "Hidden HTML ignored" : "Attachments kept out of the planner"];
     case "CHAT_PARSED": return ["Read chat request", `${{create: "Book a meeting", move: "Move a meeting", availability: "Find shared availability"}[data.action]} · ${data.minutes} min`];
     case "AUTHORITY": return ["Thread verified", "Organizer and attendee match"];
@@ -419,6 +423,7 @@ function eventWords({kind, data}) {
     case "REQUEST": return ["Time window understood", `${data.windows.length} day${data.windows.length === 1 ? "" : "s"} · ${data.windows[0].zone.replaceAll("_", " ")}`];
     case "CALENDARS": return ["Read calendar availability", `${data.busy.length} busy or focus blocks`];
     case "SCAN": return ["Checked candidate slots", `${data.candidates.length} checked · ${data.candidates.filter((slot) => slot.reason === "OPEN").length} open`];
+    case "OFFER_CHECK": return ["Rechecked alternatives", reasonLabel(data.reason)];
     case "CHOSEN": return ["Selected an opening", `${slotTime(data.slot)} · attempt ${data.attempt}`];
     case "COLLISION": return ["Slot taken mid-run", `${slotTime(data)} · ${data.writer_pid ? `Calendar writer ${data.writer_pid}` : "Competing booking"}`];
     case "WRITE_REJECTED": return ["Stale write blocked", reasonLabel(data.reason)];
@@ -431,6 +436,7 @@ function eventWords({kind, data}) {
     case "STOPPED": return ["Run stopped", `${data.stop_ms} ms · ${data.pending_tool_canceled ? "pending tool canceled" : "no write"}`];
     case "FILED": return ["Filed in Reading", "No reply or calendar write"];
     case "PROPOSED": return ["Times proposed", `${data.options.length} options · no booking made`];
+    case "OFFERED": return ["Email offer saved", `${data.options.length} options · meeting unchanged`];
     case "DUPLICATE": return ["Duplicate delivery", "No second calendar change or reply"];
     case "INVITE_CHECK": return ["Checked attached invite", `${data.issues.length} issue${data.issues.length === 1 ? "" : "s"} found`];
     case "LAB_INPUT": return ["Applied test input", `Maya is busy until ${data.guest_busy_until_utc} UTC`];
@@ -530,10 +536,10 @@ function renderResult() {
   }
   for (const name of ["bundle", "trace", "receipt", "reply", "invite"]) {
     const link = byId(`${name}-link`);
-    link.hidden = (name === "reply" || name === "invite") && run.state !== "complete";
+    link.hidden = (name === "reply" && !out.reply_sha256) || (name === "invite" && !out.invite_sha256);
     link.href = runURL(run.id, `/${name}`);
   }
-  setText("reply-link", out.chat_action ? "Invitation .eml" : "Reply .eml");
+  setText("reply-link", run.state === "proposed" ? "Offer .eml" : out.chat_action ? "Invitation .eml" : "Reply .eml");
   if (run.state === "complete") {
     if (out.chat_action === "create") {
       target.append(note(`${out.event.title} booked`, `${interval(out.event.start, out.event.end)} (${person(state.zone).label}). The invite was verified and saved to the sandbox outbox.`, "calendar"));
@@ -553,8 +559,10 @@ function renderResult() {
   } else if (run.state === "stopped") {
     target.append(note(`Stopped in ${out.stop_ms} ms`, `${out.pending_tool_canceled ? "Pending tool canceled. " : ""}Calendar and outbox unchanged.${out.inbox_paused ? " Watched inbox paused." : ""}`, "stop", "review"));
   } else if (run.state === "proposed") {
-    target.append(note("Suggested openings", out.shared_calendars ? "Both calendars have room at these times. Nothing has been booked." :
-      `Based on ${person("host").name}’s calendar and the sender’s stated window. No invite or reply was sent.`, "clock"));
+    target.append(note(out.reply_sha256 ? "Offer saved to the sandbox outbox" : "Suggested openings", out.reply_sha256 ?
+      "The original meeting is unchanged. The attendee can reply to the offer with one option number." : out.shared_calendars ?
+        "Both calendars have room at these times. Nothing has been booked." :
+        `Based on ${person("host").name}’s calendar and the sender’s stated window. No invite or reply was saved.`, "clock"));
     const options = element("ol", null, "options");
     for (const option of out.options) options.append(element("li", interval(option.start, option.end)));
     target.append(options);

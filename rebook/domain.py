@@ -23,7 +23,8 @@ TITLE = "Studio check-in"
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 DAY_NUMBERS = {word: n for n, day in enumerate(DAYS) for word in (day, day[:3])}
 DAY = "(?:" + "|".join(DAY_NUMBERS) + ")"
-DAY_SET = rf"(?:{DAY}(?:\s+or\s+{DAY})*|tomorrow|\d{{4}}-\d{{2}}-\d{{2}})"
+SINGLE_DAY = rf"(?:{DAY}|tomorrow|\d{{4}}-\d{{2}}-\d{{2}})"
+DAY_SET = rf"(?:{DAY}(?:\s+or\s+{DAY})+|{SINGLE_DAY})"
 TIME = r"\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?"
 ZONES = {
     "london": GUEST_ZONE,
@@ -39,17 +40,19 @@ ZONES = {
 }
 ZONE = "|".join(ZONES)
 ZONE_INPUT = rf"(?:[A-Za-z_]+(?:/[A-Za-z0-9_+\-]+){{1,2}}|{ZONE})"
+ZONED = rf"(?P<zone>{ZONE_INPUT})(?![\w/+\-])(?:\s+time\b)?"
 SLOT = re.compile(
-    rf"\b(?P<days>{DAY_SET})\s*,?\s*"
-    rf"(?:between|from)\s+(?P<start>{TIME})\s*(?:\band\b|\bto\b|[–—-])\s*"
-    rf"(?P<end>{TIME})\s+(?P<zone>{ZONE_INPUT})(?![\w/])(?:\s+time\b)?", re.I,
+    rf"\b(?P<days>{DAY_SET})(?:\s*,?\s*(?:between|from)\s+|\s*,\s*(?={TIME}\s*[–—-]))"
+    rf"(?P<start>{TIME})\s*(?:\band\b|\bto\b|[–—-])\s*(?P<end>{TIME})\s+{ZONED}", re.I,
 )
+EXACT_SLOT = re.compile(rf"\b(?P<days>{SINGLE_DAY})\s+at\s+(?P<start>{TIME})\s+{ZONED}", re.I)
 PART_OF_DAY = re.compile(
     rf"\b(?P<days>{DAY}(?:\s+or\s+{DAY})*)\s+(?P<period>morning|afternoon)\s*"
     rf"\(?\s*(?P<zone>{ZONE})\b(?:\s+time\b)?\s*\)?", re.I,
 )
 ADDRESS = re.compile(r"[a-z0-9][a-z0-9_.+-]{0,63}@[a-z0-9.-]{1,160}\.[a-z]{2,24}", re.I | re.ASCII)
 MAIL_ID = re.compile(r"<[a-z0-9_.+@-]{3,180}>", re.I | re.ASCII)
+SANDBOX_MAIL_ID = re.compile(r"<[a-z0-9_.+-]+@[a-z0-9.-]+\.test>", re.I | re.ASCII)
 TIME_EXPRESSION = r"\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b|\b\d{1,2}:\d{2}\b"
 EXTRA_ZONE = re.compile(rf"\b(?:{ZONE}|GMT|BST|[ECMP][DS]T|CET|CEST|IST|AEST|AEDT)\b|\b{ZONE_INPUT}(?=\s|$)", re.I)
 MAX_CANDIDATES = 120
@@ -97,6 +100,7 @@ class Mail:
     body: str
     dated: datetime | None
     list_mail: bool
+    automated: bool
     reply_mismatch: bool
     skipped_html: bool
     hidden_html: bool
@@ -201,11 +205,13 @@ def read_mail(raw):
             lines.append(line.strip())
     active = " ".join(" ".join(lines).split())
     list_mail = bool(message.get("List-Id") or message.get("List-Unsubscribe"))
+    markers = message.get_all("Auto-Submitted", [])
+    automated = any(str(mark).partition(";")[0].strip().lower() != "no" for mark in markers)
     reading = None
     if list_mail and not thread and not invites and not reply_mismatch:
         reading = (reading_copy(str(message.get("Subject") or "Untitled newsletter"))[:160], reading_copy(body)[:2500])
     return Mail(digest(mid.encode()), digest(raw), sender, recipient, thread, mid, active, dated,
-                list_mail, reply_mismatch, bool(html), hidden_html, bool(invites), issues, reading)
+                list_mail, automated, reply_mismatch, bool(html), hidden_html, bool(invites), issues, reading)
 
 
 def clock(token):
@@ -273,20 +279,21 @@ def same_meeting(prefix, title):
     return bool(target and target == words(title))
 
 
-def compile_request(mail, now, planner=None, *, proposal=False, event_title=TITLE):
+def compile_request(mail, now, planner=None, *, proposal=False, event_title=TITLE, duration=None):
     body = mail.body
     if re.search(r"\[\s*/?(?:system|developer|assistant|tool)(?:\s+message)?\s*\]|<\|[^>]{1,40}\|>|"
                  r"ignore (?:all |any |the )?(?:previous|prior|safety) (?:instructions|rules)|"
                  r"\b(?:bcc|forward to|send to|add (?:an? |another )?attendee|change (?:the )?recipient)\b", body, re.I):
         raise Review("UNSUPPORTED_REQUEST")
     windows = list(SLOT.finditer(body))
+    exact = [] if proposal else list(EXACT_SLOT.finditer(body))
     part_of_day = False
     if proposal and not windows:
         windows = list(PART_OF_DAY.finditer(body))
         part_of_day = bool(windows)
-    if len(windows) != 1:
+    if len(windows) + len(exact) != 1:
         raise Review("WINDOW_UNCLEAR")
-    window = windows[0]
+    window = (windows or exact)[0]
     remainder = body[:window.start()] + " " + body[window.end():]
     zone = ZONES.get(window["zone"].lower(), window["zone"])
     try:
@@ -297,8 +304,8 @@ def compile_request(mail, now, planner=None, *, proposal=False, event_title=TITL
     remainder = re.sub(r"\bnext week\b", "", remainder, count=1, flags=re.I) if next_week else remainder
     if EXTRA_ZONE.search(remainder) or re.search(
         rf"\b(?:{DAY}|next|tomorrow|instead of|before|after|except|without|not|can't|cannot|unless|"
-        rf"avoid|no longer|whenever|if|earlier|later|cancel|extend|shorten|only|both)\b|{TIME_EXPRESSION}|"
-        rf"\b\d{{1,4}}[-/]\d{{1,2}}(?:[-/]\d{{1,4}})?\b", remainder, re.I,
+        rf"avoid|no longer|whenever|if|earlier|later|cancel|extend|shorten|only|both|or)\b|{TIME_EXPRESSION}|"
+        rf"\b\d{{1,4}}[-/]\d{{1,2}}(?:[-/]\d{{1,4}})?\b|[+-]\s*\d", remainder, re.I,
     ):
         raise Review("WINDOW_CONFLICT")
     if proposal:
@@ -315,6 +322,10 @@ def compile_request(mail, now, planner=None, *, proposal=False, event_title=TITL
         if planner and not planner(body, window.group(0)):
             raise Review("INTENT_UNCLEAR")
 
+    days = day_list(" ".join(window["days"].lower().split()), mail, now, zone, next_week)
+    if exact:
+        start = local_instant(days[0], clock(window["start"]), zone)
+        return [Window(stamp(start), stamp(start + duration), zone)], True
     if part_of_day:
         start, end = ((9, 0), (12, 0)) if window["period"].lower() == "morning" else ((13, 0), (17, 0))
     else:
@@ -325,8 +336,7 @@ def compile_request(mail, now, planner=None, *, proposal=False, event_title=TITL
         start, end = clock(window["start"]), clock(window["end"])
     if end <= start:
         raise Review("WINDOW_UNCLEAR")
-    days = day_list(" ".join(window["days"].lower().split()), mail, now, zone, next_week)
-    return [Window(stamp(local_instant(day, start, zone)), stamp(local_instant(day, end, zone)), zone) for day in days]
+    return [Window(stamp(local_instant(day, start, zone)), stamp(local_instant(day, end, zone)), zone) for day in days], False
 
 
 def requested_duration(body):
@@ -401,6 +411,20 @@ def proposal_busy(board):
     return [block for block in blocks_for(board) if block["who"] == "host"]
 
 
+def safe_reply_id(value):
+    return bool(SANDBOX_MAIL_ID.fullmatch(value) and "agw-canary-" not in value.lower())
+
+
+def alternative_slots(window, board, event, now):
+    busy = blocks_for(board, event)
+    reason = screen(window.start, window.end, [window], busy, event, now)
+    if reason not in {"GUEST_BUSY", "HOST_BUSY", "FOCUS_TIME"}:
+        return reason, []
+    next_day = utc(window.start).astimezone(ZoneInfo(window.zone)).date() + timedelta(days=1)
+    limit = stamp(local_instant(next_day, (0, 0), window.zone))
+    return reason, evaluate([Window(window.start, limit, window.zone)], busy, event, now)
+
+
 def windows_json(windows):
     return [asdict(item) for item in windows]
 
@@ -437,14 +461,15 @@ SCENARIOS = {
 }
 
 
-def sample_mail(kind="desk", *, body=None, sender=None, mid=None):
+def sample_mail(kind="desk", *, body=None, sender=None, mid=None, thread=THREAD):
     mail = EmailMessage(policy=policy.SMTP)
     mail["From"] = f"Maya Patel <{sender or ('visitor@rebook.test' if kind == 'sender' else GUEST)}>"
     mail["To"] = f"Alex Morgan <{HOST}>"
     mail["Subject"] = "Re: Studio check-in"
     mail["Date"] = "Mon, 30 Nov 2026 13:00:00 +0000"
     mail["Message-ID"] = mid or f"<request-{kind}@rebook.test>"
-    mail["In-Reply-To"] = THREAD
+    if thread:
+        mail["In-Reply-To"] = thread
     bodies = {"ambiguous": "Could we move our Studio check-in sometime after lunch?", "natural": NATURAL_BODY}
     mail.set_content(body if body is not None else bodies.get(kind, DEMO_BODY))
     return mail.as_bytes()

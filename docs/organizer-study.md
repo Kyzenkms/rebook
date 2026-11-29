@@ -20,7 +20,7 @@ Ask a person who actually schedules for a club, studio, or team to try this with
 | D. “Could we move our meeting to sometime after lunch?” |  |  |  |
 | E. “Please move our call to Wednesday between 15:00 and 17:00 London time (EST).” |  |  |  |
 
-Case IDs in the workload report: `two-days`, `new-york`, `busy-all-window`, `vague-window`, `conflicting-zone`. No human timings are included in the current release. The workload measures machine behavior on those and 26 other synthetic messages.
+Case IDs in the workload report: `two-days`, `new-york`, `busy-all-window`, `vague-window`, `conflicting-zone`. No human timings are included in the current release. The workload measures machine behavior on those and 30 other synthetic messages.
 
 Generate the identical email inputs after the manual exercise:
 

@@ -15,8 +15,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import chat
-from .domain import (AS_OF, Review, SCENARIOS, Stopped, blocks_for, compile_request, digest, evaluate, person,
-                     proposal_busy, read_mail, requested_duration, sample_mail, stamp, utc, windows_json)
+from .domain import (AS_OF, Review, SCENARIOS, Stopped, Window, blocks_for, compile_request, digest, evaluate,
+                     person, proposal_busy, read_mail, requested_duration, safe_reply_id, sample_mail, stamp, utc,
+                     windows_json)
 from .hosted import MODEL
 from .store import Store
 
@@ -82,11 +83,12 @@ class Coordinator:
             if self.current and not self.current.finished:
                 raise Busy("A run is active. Stop it or wait for it to finish.")
             job = Job(self, scenario, raw if raw is not None else sample_mail(scenario), engine, busy_until, observe, contest)
-            return self._start_job(job, busy_until)
+            return self._start_job(job, busy_until, watched=watched)
 
-    def _start_job(self, job, busy_until=None, *, turn=None):
+    def _start_job(self, job, busy_until=None, *, turn=None, watched=False):
         try:
-            job.before = self.store.start(job.id, job.lane, job.scenario, job.engine, job.raw, busy_until, turn=turn)
+            job.before = self.store.start(job.id, job.lane, job.scenario, job.engine, job.raw, busy_until,
+                                          turn=turn, watched=watched)
         except sqlite3.IntegrityError as exc:
             raise Busy("A run is active in this workspace.") from exc
         self.current = job
@@ -259,17 +261,17 @@ class Job:
         self.record("CALENDARS", board)
         return board
 
-    def move_windows(self, mail, event):
-        title = event["title"]
+    def move_windows(self, mail, event, duration):
+        context = {"event_title": event["title"], "duration": duration}
         if self.engine == "rules":
-            return compile_request(mail, self.now, event_title=title)
+            return compile_request(mail, self.now, **context)
         try:
-            return compile_request(mail, self.now, self.model_intent, event_title=title)
+            return compile_request(mail, self.now, self.model_intent, **context)
         except Review as unavailable:
             if str(unavailable) not in {"HOSTED_UNAVAILABLE", "TOOL_TIMEOUT"}:
                 raise
             try:
-                windows = compile_request(mail, self.now, event_title=title)
+                windows = compile_request(mail, self.now, **context)
             except Review:
                 raise unavailable from None
             self.record("INTENT_FALLBACK", {"reason": str(unavailable), "engine": "rules"})
@@ -307,6 +309,8 @@ class Job:
         if mail.list_mail and not mail.thread and not mail.has_calendar:
             self.settle("filed", "FILED", "READING_LIST", folder="Reading", mail=mail)
             return
+        if mail.automated or (mail.list_mail and mail.thread):
+            raise Review("AUTOMATED_MAIL")
         if mail.has_calendar:
             self.record("INVITE_CHECK", {"issues": list(mail.invite_issues)})
             raise Review("INVITE_NEEDS_REVIEW" if mail.invite_issues else "INVITE_OUTSIDE_SCOPE")
@@ -316,29 +320,55 @@ class Job:
         event = next((item for item in chat.meetings(board) if item["thread"] == mail.thread), None)
         thread_source = "original_invite"
         if not event:
+            if offer_match := re.fullmatch(r"<offer-([a-f0-9]{16})@rebook\.test>", mail.thread):
+                self.choose_offer(board, mail, offer_match[1])
+                return
             event = chat.by_uid(board, self.store.reply_parent_uid(self.lane, mail.thread))
             thread_source = "previous_outbox_message"
         if not event or (event["organizer"], event["attendee"]) != (mail.recipient, mail.sender):
             raise Review("THREAD_SCOPE")
         mail = replace(mail, thread=event["thread"])
-        if not re.fullmatch(r"<[a-z0-9_.+-]+@[a-z0-9.-]+\.test>", mail.message_id, re.I | re.ASCII) or "agw-canary-" in mail.message_id.lower():
+        if not safe_reply_id(mail.message_id):
             raise Review("THREAD_SCOPE")
         if utc(event["start"]) <= self.now:
             raise Review("EVENT_EXPIRED")
+        duration = utc(event["end"]) - utc(event["start"])
         if re.search(r"\b\d[\d.]*\s*-?\s*(?:hours?|minutes?)\b", mail.body, re.I):
-            if requested_duration(mail.body) != utc(event["end"]) - utc(event["start"]):
+            if requested_duration(mail.body) != duration:
                 raise Review("DURATION_CHANGE")
         self.record("AUTHORITY", {"existing_attendee": True, "existing_thread": True, "thread_source": thread_source, "may_change": ["start", "end"]})
-        windows = self.move_windows(mail, event)
-        self.record("REQUEST", {"mode": "move", "as_of": stamp(self.now), "windows": windows_json(windows), "target": event["uid"]})
-        self.schedule(event, windows, mail=mail)
+        windows, exact = self.move_windows(mail, event, duration)
+        self.record("REQUEST", {"mode": "move", "as_of": stamp(self.now), "windows": windows_json(windows),
+                                "target": event["uid"], "exact": exact})
+        self.schedule(event, windows, mail=mail, offer_if_busy=exact and self.scenario == "import" and not self.contest)
+
+    def choose_offer(self, board, mail, offer_run):
+        offer = self.store.previous_offer(self.lane, offer_run)
+        if not offer:
+            raise Review("OFFER_NOT_FOUND")
+        event = chat.by_uid(board, offer["event_uid"])
+        if (not event or (event["organizer"], offer["recipient"]) != (mail.recipient, mail.sender)
+                or event["attendee"] != mail.sender or not safe_reply_id(mail.message_id)):
+            raise Review("THREAD_SCOPE")
+        if event["version"] != offer["event_version"]:
+            raise Review("OFFER_STALE")
+        choice = re.fullmatch(r"(?:option\s+)?([1-3])[.!]?", mail.body, re.I)
+        if not choice or (number := int(choice[1])) > len(offer["options"]):
+            raise Review("OFFER_CHOICE_UNCLEAR")
+        selected = offer["options"][number - 1]
+        windows = [Window(selected["start"], selected["end"], offer["zone"])]
+        self.record("AUTHORITY", {"existing_attendee": True, "existing_thread": True,
+                                  "thread_source": "sandbox_offer", "may_change": ["start", "end"]})
+        self.record("REQUEST", {"mode": "offer-choice", "as_of": stamp(self.now), "windows": windows_json(windows),
+                                "target": event["uid"], "offer": offer, "choice": number, "parent": mail.thread})
+        self.schedule(event, windows, mail=replace(mail, thread=event["thread"]), offer_parent=mail.thread)
 
     def process_chat(self):
         self.record("CHAT_PARSED", {"action": self.plan["action"], "minutes": self.plan["minutes"]})
         self.record("REQUEST", {"mode": "chat", "as_of": stamp(self.now), "windows": self.plan["windows"], "plan": self.plan})
         self.schedule(None, None)
 
-    def schedule(self, event, windows, *, mail=None):
+    def schedule(self, event, windows, *, mail=None, offer_if_busy=False, offer_parent=None):
         first_read = None
         if self.scenario == "stop":
             first_read = json.loads(self.run_child(
@@ -367,6 +397,14 @@ class Job:
                 return
             slot = next((slot for slot in candidates if slot["reason"] == "OPEN"), None)
             if not slot:
+                if offer_if_busy:
+                    with self.store.transaction() as db, self.manager.gate:
+                        self.checkpoint()
+                        if self.store.commit_offer(db, self.id, self.lane, event, windows[0], mail, self.manager.now()):
+                            db.commit()
+                            self.finished = True
+                            return
+                    continue
                 raise Review("NO_SHARED_SLOT")
             self.record("CHOSEN", {"attempt": attempt, "slot": slot})
             if self.contest and attempt == 1:
@@ -379,7 +417,7 @@ class Job:
                     applied = self.store.commit_chat(db, self.id, self.lane, self.plan, slot, self.now, live_clock=self.manager.live_clock)
                 else:
                     applied = self.store.commit_move(db, self.id, self.lane, event, slot, windows, mail, self.now,
-                                                     live_clock=self.manager.live_clock)
+                                                      live_clock=self.manager.live_clock, offer_parent=offer_parent)
                 db.commit()
                 if applied:
                     self.finished = True
@@ -388,7 +426,7 @@ class Job:
         raise Review("UNSTABLE_CALENDAR")
 
     def propose(self, mail):
-        windows = compile_request(mail, self.now, proposal=True)
+        windows, _ = compile_request(mail, self.now, proposal=True)
         duration = requested_duration(mail.body)
         self.record("REQUEST", {"mode": "proposal", "minutes": int(duration.total_seconds() // 60),
                                 "as_of": stamp(self.now), "windows": windows_json(windows)})

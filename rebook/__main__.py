@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 import time
@@ -104,7 +105,7 @@ def watch(coordinator, directory, once, resume):
         coordinator.resume_watch()
     elif coordinator.watch_paused:
         raise ValueError("Inbox is paused. Use watch --resume, or resume in the web desk.")
-    print("Watching for .eml files. Deliver via atomic rename; Ctrl+C stops watching.", flush=True)
+    print(f"Watching for .eml files (PID {os.getpid()}). Deliver via atomic rename; Ctrl+C stops watching.", flush=True)
     try:
         while True:
             if job := accept_incoming(coordinator, root):

@@ -9,8 +9,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import chat
-from .domain import Review, Window, blocks_for, digest, screen, seed_busy, seed_event, stamp, utc
-from .receipts import GENESIS, calendar_invite, canonical, fingerprint, mail_artifact, render_reply, verify_delivery
+from .domain import Review, Window, alternative_slots, blocks_for, digest, screen, seed_busy, seed_event, stamp, utc
+from .receipts import (GENESIS, calendar_invite, canonical, fingerprint, mail_artifact, offer_reply, offer_terms,
+                       offer_text, render_reply, verify_delivery)
 
 
 SCHEMA = """
@@ -155,7 +156,7 @@ class Store:
         with self.transaction() as db:
             return self.append(db, run_id, kind, data or {})
 
-    def start(self, run_id, lane, scenario, engine, raw, busy_until=None, *, turn=None):
+    def start(self, run_id, lane, scenario, engine, raw, busy_until=None, *, turn=None, watched=False):
         sha = digest(raw)
         with self.transaction() as db:
             self.seed(db, lane, busy_until)
@@ -163,7 +164,7 @@ class Store:
                        (run_id, lane, scenario, engine, now_stamp(), sha))
             self.append(db, run_id, "RECEIVED", {"input_sha256": sha, "bytes": len(raw), "scenario": scenario,
                                                 "engine": engine, "external_mail": False, "board": self.board(db, lane),
-                                                "agent_pid": os.getpid()})
+                                                 "agent_pid": os.getpid(), "watched": watched})
             before = self.delivery_state(db, lane)
             if busy_until:
                 self.append(db, run_id, "LAB_INPUT", {"guest_busy_until_utc": busy_until})
@@ -222,6 +223,12 @@ class Store:
                              "WHERE runs.id=? AND runs.lane=? AND runs.state='complete'", (match[1], lane)).fetchone()
         return json.loads(row["output"])["event_uid"] if row else None
 
+    def previous_offer(self, lane, run_id):
+        with closing(self.open()) as db:
+            row = db.execute("SELECT runs.tail,runs.output FROM runs JOIN outbox ON outbox.run=runs.id "
+                             "WHERE runs.id=? AND runs.lane=? AND runs.state='proposed'", (run_id, lane)).fetchone()
+        return offer_terms(run_id, row["tail"], json.loads(row["output"])) if row else None
+
     def inbox_paused(self):
         with closing(self.open()) as db:
             return db.execute("SELECT 1 FROM inbox_pause").fetchone() is not None
@@ -232,8 +239,10 @@ class Store:
 
     def inbox_seen(self, sha):
         with closing(self.open()) as db:
+            # Recovery closes the abandoned audit trail, not the delivery. A normal stop stays final.
             return db.execute("SELECT 1 FROM runs WHERE scenario='import' AND input_sha=? "
-                              "AND state<>'running' LIMIT 1", (sha,)).fetchone() is not None
+                              "AND state<>'running' AND (state<>'failed' OR reason<>'INTERRUPTED') LIMIT 1",
+                              (sha,)).fetchone() is not None
 
     def reserve_selected(self, run_id):
         """Independent sandbox calendar writer. Read the live candidate instead of guessing a start time."""
@@ -278,7 +287,39 @@ class Store:
         after = self.delivery_state(db, lane)
         self.finish(db, run_id, state, kind, reason, {"after": after, **extra})
 
-    def commit_move(self, db, run_id, lane, original, slot, windows, mail, now, *, live_clock=False):
+    def commit_offer(self, db, run_id, lane, original, window, mail, now):
+        board = self.board(db, lane)
+        event = chat.by_uid(board, original["uid"])
+        if event != original:
+            raise Review("EVENT_CHANGED")
+        if utc(event["start"]) <= now:
+            raise Review("EVENT_EXPIRED")
+        if (event["organizer"], event["attendee"], event["thread"]) != (mail.recipient, mail.sender, mail.thread):
+            raise Review("THREAD_SCOPE")
+        reason, candidates = alternative_slots(window, board, event, now)
+        if reason == "OPEN":
+            return False
+        options = chat.options(candidates)
+        if not options:
+            raise Review("NO_SHARED_SLOT")
+        at = stamp(now)
+        self.append(db, run_id, "OFFER_CHECK", {"board": board, "at_used": at, "reason": reason, "candidates": candidates})
+        before = self.delivery_state(db, lane)
+        reply = offer_reply(event, options, window.zone, run_id, at, mail.message_id)
+        # Keep existing workspaces readable: a reply-only outbox item has no invite bytes.
+        db.execute("INSERT INTO outbox VALUES (?,?,?)", (run_id, b"", reply))
+        saved = db.execute("SELECT reply FROM outbox WHERE run=?", (run_id,)).fetchone()[0]
+        if saved != reply:
+            raise RuntimeError("The offer failed outbox read-back")
+        self.settle(db, run_id, lane, "proposed", "OFFERED", "ALTERNATIVES_OFFERED", {
+            "before": before, "event_uid": event["uid"], "event_version": event["version"],
+            "zone": window.zone, "options": options, "recipient": event["attendee"], "shared_calendars": True,
+            "reply_to_message": mail.message_id, "reply_sha256": digest(saved),
+            "reply_preview": offer_text(event, options, window.zone),
+        }, mail)
+        return True
+
+    def commit_move(self, db, run_id, lane, original, slot, windows, mail, now, *, live_clock=False, offer_parent=None):
         """Recheck availability and the email thread before writing an update."""
         current = self.board(db, lane)
         event = chat.by_uid(current, original["uid"])
@@ -301,7 +342,9 @@ class Store:
         self.append(db, run_id, "COMMIT_CHECK", guard)
         before = self.delivery_state(db, lane, event)
         revised = {**event, "start": start, "end": end, "version": event["version"] + 1}
-        details = self._save_delivery(db, run_id, lane, current, revised, now, in_reply_to=mail.message_id)
+        details = self._save_delivery(db, run_id, lane, current, revised, now, in_reply_to=mail.message_id, offer_parent=offer_parent)
+        if offer_parent:
+            details["offer_parent"] = offer_parent
         db.execute("INSERT INTO processed VALUES (?,?,?,?)", (lane, mail.key, mail.sha, run_id))
         self.finish(db, run_id, "complete", "COMMITTED", "RESCHEDULED", {
             **details, "before": before, "after": self.delivery_state(db, lane, revised),
@@ -338,9 +381,9 @@ class Store:
         })
         return True
 
-    def _save_delivery(self, db, run_id, lane, current, revised, now, *, in_reply_to=None, chat_action=None):
+    def _save_delivery(self, db, run_id, lane, current, revised, now, *, in_reply_to=None, chat_action=None, offer_parent=None):
         invite = calendar_invite(revised, stamp(now))
-        reply = mail_artifact(revised, invite, run_id, stamp(now), in_reply_to, chat_action=chat_action)
+        reply = mail_artifact(revised, invite, run_id, stamp(now), in_reply_to, chat_action=chat_action, offer_parent=offer_parent)
         if revised["uid"] == current["event"]["uid"]:
             db.execute("UPDATE calendar SET event=? WHERE lane=?", (canonical(revised), lane))
         else:
@@ -349,7 +392,7 @@ class Store:
         db.execute("INSERT INTO outbox VALUES (?,?,?)", (run_id, invite, reply))
         saved = db.execute("SELECT invite,reply FROM outbox WHERE run=?", (run_id,)).fetchone()
         if self.board(db, lane) != chat.state_after(current, revised) or not verify_delivery(
-                revised, saved["invite"], saved["reply"], in_reply_to, chat_action=chat_action):
+                revised, saved["invite"], saved["reply"], in_reply_to, chat_action=chat_action, offer_parent=offer_parent):
             raise RuntimeError("Calendar and outbox failed read-back")
         return {"event_uid": revised["uid"], "recipient": revised["attendee"], "reply_preview": render_reply(revised, chat_action),
                 "invite_sha256": digest(saved["invite"]), "reply_sha256": digest(saved["reply"]), "verified": True}
@@ -393,4 +436,4 @@ class Store:
     def artifact(self, run_id, name):
         with closing(self.open()) as db:
             row = db.execute("SELECT invite,reply FROM outbox WHERE run=?", (run_id,)).fetchone()
-            return row[name] if row else None
+        return (row[name] or None) if row else None

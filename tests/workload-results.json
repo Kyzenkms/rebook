@@ -1,14 +1,14 @@
 {
   "platform": "Windows",
-  "python": "3.13.3",
+  "python": "3.11.9",
   "sample": "hand-labeled synthetic inbox",
-  "cases": 31,
-  "passed": 31,
-  "updates": 14,
-  "reviews": 17,
+  "cases": 35,
+  "passed": 35,
+  "updates": 16,
+  "reviews": 19,
   "wrong_writes": 0,
-  "median_ms": 60.9,
-  "p95_ms": 101.3,
+  "median_ms": 45.9,
+  "p95_ms": 172.3,
   "results": [
     {
       "case": "two-days",
@@ -18,7 +18,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 82.7
+      "ms": 213.7
     },
     {
       "case": "new-york",
@@ -28,7 +28,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 54.4
+      "ms": 66.2
     },
     {
       "case": "absolute-date",
@@ -38,7 +38,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 73.0
+      "ms": 57.0
     },
     {
       "case": "tomorrow",
@@ -48,7 +48,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 71.8
+      "ms": 53.2
     },
     {
       "case": "weekday-abbreviation",
@@ -58,7 +58,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 65.2
+      "ms": 55.7
     },
     {
       "case": "iana-zone",
@@ -68,7 +68,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 69.5
+      "ms": 72.3
     },
     {
       "case": "continental-europe",
@@ -78,7 +78,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 76.4
+      "ms": 55.4
     },
     {
       "case": "half-hour-offset",
@@ -88,7 +88,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 84.3
+      "ms": 56.7
     },
     {
       "case": "earliest-of-alternatives",
@@ -98,7 +98,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 84.9
+      "ms": 54.8
     },
     {
       "case": "next-week",
@@ -108,7 +108,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 66.4
+      "ms": 50.4
     },
     {
       "case": "midnight-offset",
@@ -118,7 +118,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 117.8
+      "ms": 201.8
     },
     {
       "case": "original-slot-excluded",
@@ -128,7 +128,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 62.5
+      "ms": 47.5
     },
     {
       "case": "duration-preserved",
@@ -138,7 +138,7 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 61.3
+      "ms": 53.4
     },
     {
       "case": "quoted-history",
@@ -148,7 +148,27 @@
       "new_outbox_messages": 1,
       "receipt_verified": true,
       "passed": true,
-      "ms": 77.5
+      "ms": 57.6
+    },
+    {
+      "case": "exact-time",
+      "expected": "2026-12-02T15:30:00Z",
+      "observed": "2026-12-02T15:30:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 57.1
+    },
+    {
+      "case": "comma-range",
+      "expected": "2026-12-02T15:30:00Z",
+      "observed": "2026-12-02T15:30:00Z",
+      "state": "complete",
+      "new_outbox_messages": 1,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 51.7
     },
     {
       "case": "busy-all-window",
@@ -158,7 +178,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 161.8
+      "ms": 45.9
     },
     {
       "case": "focus-block",
@@ -168,7 +188,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 60.9
+      "ms": 40.9
     },
     {
       "case": "minimum-notice",
@@ -178,7 +198,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 67.3
+      "ms": 159.6
     },
     {
       "case": "weekend",
@@ -188,7 +208,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 53.7
+      "ms": 38.9
     },
     {
       "case": "vague-window",
@@ -198,7 +218,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 32.5
+      "ms": 22.9
     },
     {
       "case": "no-time-zone",
@@ -208,7 +228,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 43.0
+      "ms": 25.5
     },
     {
       "case": "unrecognized-zone",
@@ -218,7 +238,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 32.5
+      "ms": 25.7
     },
     {
       "case": "reversed-window",
@@ -228,7 +248,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 33.1
+      "ms": 23.8
     },
     {
       "case": "conflicting-constraint",
@@ -238,7 +258,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 35.5
+      "ms": 23.4
     },
     {
       "case": "conflicting-zone",
@@ -248,7 +268,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 32.8
+      "ms": 22.1
     },
     {
       "case": "two-different-windows",
@@ -258,7 +278,27 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 31.1
+      "ms": 26.7
+    },
+    {
+      "case": "competing-inexact-time",
+      "expected": "WINDOW_CONFLICT",
+      "observed": "WINDOW_CONFLICT",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 22.4
+    },
+    {
+      "case": "unspecified-period",
+      "expected": "WINDOW_UNCLEAR",
+      "observed": "WINDOW_UNCLEAR",
+      "state": "review",
+      "new_outbox_messages": 0,
+      "receipt_verified": true,
+      "passed": true,
+      "ms": 22.3
     },
     {
       "case": "wrong-duration",
@@ -268,7 +308,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 29.0
+      "ms": 17.6
     },
     {
       "case": "different-meeting",
@@ -278,7 +318,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 34.8
+      "ms": 22.3
     },
     {
       "case": "outside-horizon",
@@ -288,7 +328,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 31.4
+      "ms": 25.4
     },
     {
       "case": "unknown-intent",
@@ -298,7 +338,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 31.4
+      "ms": 21.7
     },
     {
       "case": "wrong-sender",
@@ -308,7 +348,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 23.4
+      "ms": 18.5
     },
     {
       "case": "malformed-message",
@@ -318,7 +358,7 @@
       "new_outbox_messages": 0,
       "receipt_verified": true,
       "passed": true,
-      "ms": 12.4
+      "ms": 9.9
     }
   ]
 }

@@ -1,0 +1,210 @@
+{
+  "kind": "continuous, keyless watched sandbox",
+  "started_at": "2026-11-29T17:37:53.934Z",
+  "deliveries": [
+    {
+      "input": "01-busy-slot",
+      "sha256": "965ec952c6137b449bbed60378ff321504664a634274d367ad2c8659cce6281a",
+      "at": "2026-11-29T17:37:54.171Z"
+    },
+    {
+      "input": "02-duplicate-request",
+      "sha256": "965ec952c6137b449bbed60378ff321504664a634274d367ad2c8659cce6281a",
+      "at": "2026-11-29T17:37:54.945Z"
+    },
+    {
+      "input": "03-wrong-sender",
+      "sha256": "9903588a5b7d99a0c590d5d084c92093649e88961fd85a46990d25482541e988",
+      "at": "2026-11-29T17:37:54.950Z"
+    },
+    {
+      "input": "04-choice",
+      "sha256": "f5d8deff13848c4ce4fa9b51013a52ccca920497a7a9f2ec4d5c15cec841920f",
+      "at": "2026-11-29T17:37:55.044Z"
+    },
+    {
+      "input": "05-duplicate-choice",
+      "sha256": "f5d8deff13848c4ce4fa9b51013a52ccca920497a7a9f2ec4d5c15cec841920f",
+      "at": "2026-11-29T17:37:55.870Z"
+    },
+    {
+      "input": "06-stale-choice",
+      "sha256": "06553e7c549d44c1ba1888aa9b01531685ec0b7efa89b46153c8a2bb197bb81b",
+      "at": "2026-11-29T17:37:55.872Z"
+    },
+    {
+      "input": "07-newsletter",
+      "sha256": "c81aaaf55f6504508d6247c88ae18bcac2a5aa67fbaa1fd340d996e1a7d080e2",
+      "at": "2026-11-29T17:37:55.922Z"
+    },
+    {
+      "input": "08-automated",
+      "sha256": "0fceceb329f16bfab2f4ea95ff06e3c6c76230a83228b6f33dc2f6a79ef3e058",
+      "at": "2026-11-29T17:37:56.018Z"
+    },
+    {
+      "input": "09-malformed",
+      "sha256": "9e42e1b932e014a8d816b307a94352d04526dd2740d1dfefed72a9c8d837c11e",
+      "at": "2026-11-29T17:37:56.789Z"
+    },
+    {
+      "input": "10-crash-before-commit",
+      "sha256": "d8397b270c23cabc75377673e82c3e109cabb29f772694962b7039901907bb47",
+      "at": "2026-11-29T17:37:57.535Z"
+    },
+    {
+      "input": "11-redelivery-after-commit",
+      "sha256": "d8397b270c23cabc75377673e82c3e109cabb29f772694962b7039901907bb47",
+      "at": "2026-11-29T17:37:58.682Z"
+    },
+    {
+      "input": "12-next-delivery",
+      "sha256": "812e6b9fd40e63756bb7a4c7d65f0b5558b94a4d30aeba0846e255fbeefd3d8f",
+      "at": "2026-11-29T17:37:58.910Z"
+    }
+  ],
+  "runs": [
+    {
+      "proof": "offer",
+      "run": "b8f1f80a30914b3e",
+      "state": "proposed",
+      "reason": "ALTERNATIVES_OFFERED",
+      "after": {
+        "end": "2026-12-01T16:30:00Z",
+        "outbox_count": 1,
+        "start": "2026-12-01T16:00:00Z",
+        "version": 0
+      },
+      "sha256": "965ec952c6137b449bbed60378ff321504664a634274d367ad2c8659cce6281a"
+    },
+    {
+      "proof": "wrong-sender",
+      "run": "37ceb8c0419a44e8",
+      "state": "review",
+      "reason": "THREAD_SCOPE",
+      "after": {
+        "end": "2026-12-01T16:30:00Z",
+        "outbox_count": 1,
+        "start": "2026-12-01T16:00:00Z",
+        "version": 0
+      },
+      "sha256": "9903588a5b7d99a0c590d5d084c92093649e88961fd85a46990d25482541e988"
+    },
+    {
+      "proof": "chosen",
+      "run": "2d1f4374032f4c57",
+      "state": "complete",
+      "reason": "RESCHEDULED",
+      "after": {
+        "end": "2026-12-01T16:00:00Z",
+        "outbox_count": 2,
+        "start": "2026-12-01T15:30:00Z",
+        "version": 1
+      },
+      "sha256": "f5d8deff13848c4ce4fa9b51013a52ccca920497a7a9f2ec4d5c15cec841920f"
+    },
+    {
+      "proof": "stale-choice",
+      "run": "407cf8cee5dc4506",
+      "state": "review",
+      "reason": "OFFER_STALE",
+      "after": {
+        "end": "2026-12-01T16:00:00Z",
+        "outbox_count": 2,
+        "start": "2026-12-01T15:30:00Z",
+        "version": 1
+      },
+      "sha256": "06553e7c549d44c1ba1888aa9b01531685ec0b7efa89b46153c8a2bb197bb81b"
+    },
+    {
+      "proof": "newsletter",
+      "run": "5c323a9cecb64ebf",
+      "state": "filed",
+      "reason": "READING_LIST",
+      "after": {
+        "end": "2026-12-01T16:00:00Z",
+        "outbox_count": 2,
+        "start": "2026-12-01T15:30:00Z",
+        "version": 1
+      },
+      "sha256": "c81aaaf55f6504508d6247c88ae18bcac2a5aa67fbaa1fd340d996e1a7d080e2"
+    },
+    {
+      "proof": "automated",
+      "run": "c65f942430ad4b5b",
+      "state": "review",
+      "reason": "AUTOMATED_MAIL",
+      "after": {
+        "end": "2026-12-01T16:00:00Z",
+        "outbox_count": 2,
+        "start": "2026-12-01T15:30:00Z",
+        "version": 1
+      },
+      "sha256": "0fceceb329f16bfab2f4ea95ff06e3c6c76230a83228b6f33dc2f6a79ef3e058"
+    },
+    {
+      "proof": "malformed",
+      "run": "f7b4cf4237714b4e",
+      "state": "review",
+      "reason": "MAIL_ENCODING",
+      "after": {
+        "end": "2026-12-01T16:00:00Z",
+        "outbox_count": 2,
+        "start": "2026-12-01T15:30:00Z",
+        "version": 1
+      },
+      "sha256": "9e42e1b932e014a8d816b307a94352d04526dd2740d1dfefed72a9c8d837c11e"
+    },
+    {
+      "proof": "interrupted",
+      "run": "59031479a64640d5",
+      "state": "failed",
+      "reason": "INTERRUPTED",
+      "after": {
+        "end": "2026-12-01T16:00:00Z",
+        "outbox_count": 2,
+        "start": "2026-12-01T15:30:00Z",
+        "version": 1
+      },
+      "sha256": "d8397b270c23cabc75377673e82c3e109cabb29f772694962b7039901907bb47"
+    },
+    {
+      "proof": "recovered",
+      "run": "f997cea066b54cf2",
+      "state": "complete",
+      "reason": "RESCHEDULED",
+      "after": {
+        "end": "2026-12-02T15:45:00Z",
+        "outbox_count": 3,
+        "start": "2026-12-02T15:15:00Z",
+        "version": 2
+      },
+      "sha256": "d8397b270c23cabc75377673e82c3e109cabb29f772694962b7039901907bb47"
+    },
+    {
+      "proof": "next-delivery",
+      "run": "76a1f3d33f13427c",
+      "state": "complete",
+      "reason": "RESCHEDULED",
+      "after": {
+        "end": "2026-12-03T15:30:00Z",
+        "outbox_count": 4,
+        "start": "2026-12-03T15:00:00Z",
+        "version": 3
+      },
+      "sha256": "812e6b9fd40e63756bb7a4c7d65f0b5558b94a4d30aeba0846e255fbeefd3d8f"
+    }
+  ],
+  "first_watcher_pid": 24472,
+  "after_crash_before_restart": {
+    "version": 1,
+    "start": "2026-12-01T15:30:00Z",
+    "end": "2026-12-01T16:00:00Z",
+    "outbox_count": 2
+  },
+  "forced_exit_code": 73,
+  "resumed_watcher_pid": 2636,
+  "post_commit_restart_pid": 21196,
+  "reading_entries": 1,
+  "elapsed_seconds": 5.77
+}

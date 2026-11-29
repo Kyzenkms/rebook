@@ -217,6 +217,20 @@ def check_chat(context, address, captures, axe):
     expect(page.locator("#result-state")).to_have_text("Needs review")
     expect(page.locator("#result-content")).to_contain_text("No opening fits both calendars")
     expect(page.locator("#meeting-count")).to_have_text("2 saved meetings")
+
+    page.locator("#import-file").set_input_files("examples/busy-slot.eml")
+    expect(page.locator("#result-state")).to_have_text("Times proposed")
+    expect(page.locator("#result-content")).to_contain_text("Offer saved to the sandbox outbox")
+    page.get_by_role("button", name="Verify receipt").click()
+    expect(page.locator("#verification")).to_contain_text("MIME reply")
+    with page.expect_download() as capture:
+        page.get_by_role("link", name="Download proof ZIP").click()
+    with ZipFile(BytesIO(capture.value.path().read_bytes())) as archive:
+        assert set(archive.namelist()) == {"receipt.json", "trace.jsonl", "sandbox-reply.eml"}
+    page.locator(".individual-files summary").click()
+    expect(page.get_by_role("link", name="Offer .eml")).to_be_visible()
+    expect(page.get_by_role("link", name="Invite .ics")).to_have_count(0)
+    inspect(page, "email-offer", captures, axe)
     assert not problems, problems
     page.close()
 

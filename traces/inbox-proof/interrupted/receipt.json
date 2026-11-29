@@ -1,0 +1,1 @@
+{"engine":"rules","format":"rebook-receipt/1","outcome":{"after":{"end":"2026-12-01T16:00:00Z","outbox_count":2,"start":"2026-12-01T15:30:00Z","version":1}},"run":"59031479a64640d5","scenario":"import","state":"failed","tail":"2cf3b3567d91ae15a50a53fb5fdb3f5433bdecf9d7503892abf554f6e217ff42"}

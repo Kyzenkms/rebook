@@ -151,7 +151,7 @@ class DeskHandler(BaseHTTPRequestHandler):
         elif action == "verify":
             invite, reply = (coordinator.store.artifact(run_id, key) for key in ("invite", "reply"))
             self.json(200, {"valid": verify_certificate(receipt(run), run["events"], invite, reply), "tail": run["tail"],
-                            "checks": ["trace chain", "decision replay", "outcome" if not invite else "calendar and MIME bytes"]})
+                            "checks": ["trace chain", "decision replay", "calendar and MIME bytes" if invite else "MIME reply" if reply else "outcome"]})
         elif action == "bundle":
             if run["state"] == "running":
                 self.json(409, {"error": "The run is still active."})

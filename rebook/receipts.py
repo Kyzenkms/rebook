@@ -10,12 +10,12 @@ from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
 from . import chat
-from .domain import Review, Window, blocks_for, digest, evaluate, person, proposal_busy, screen, utc
+from .domain import Review, Window, alternative_slots, blocks_for, digest, evaluate, person, proposal_busy, safe_reply_id, screen, utc
 
 GENESIS = "0" * 64
-TERMINAL = {"COMMITTED", "PROPOSED", "FILED", "REVIEW", "DUPLICATE", "STOPPED", "FAILED", "RECOVERED"}
-STATES = {"COMMITTED": "complete", "PROPOSED": "proposed", "FILED": "filed", "REVIEW": "review",
+STATES = {"COMMITTED": "complete", "PROPOSED": "proposed", "OFFERED": "proposed", "FILED": "filed", "REVIEW": "review",
           "DUPLICATE": "duplicate", "STOPPED": "stopped", "FAILED": "failed", "RECOVERED": "failed"}
+TERMINAL = STATES.keys()
 ARTIFACTS = {"invite": ("updated-invite.ics", "text/calendar"), "reply": ("sandbox-reply.eml", "message/rfc822")}
 MAX_PROOF_FILE = 4 * 1024 * 1024
 
@@ -74,7 +74,39 @@ def render_reply(event, chat_action=None):
             f"Rebook • Automated calendar update from {host['name']}'s sandbox\n")
 
 
-def mail_artifact(event, invite, run_id, at, in_reply_to, *, chat_action=None):
+def references(event, in_reply_to, offer_parent):
+    return " ".join(item for item in (event["thread"], offer_parent, in_reply_to) if item)
+
+
+def offer_id(run_id):
+    return f"<offer-{run_id}@rebook.test>"
+
+
+def offer_text(event, options, zone):
+    lines = "\n".join(f"{i}. {time_label(item['start'], item['end'], zone)} ({zone})"
+                      for i, item in enumerate(options, 1))
+    return (f"Hi {person(event, 'guest')['name']},\n\nThat time is busy. These alternatives work for {event['title']}:\n"
+            f"{lines}\n\nReply with one number, for example: Option 1. Nothing has moved yet.\n\n"
+            "Rebook • Automated scheduling offer from the sandbox\n")
+
+
+def offer_reply(event, options, zone, run_id, at, in_reply_to):
+    message = EmailMessage(policy=policy.SMTP)
+    message["From"], message["To"] = event["organizer"], event["attendee"]
+    message["Message-ID"], message["Date"] = offer_id(run_id), utc(at)
+    message["In-Reply-To"], message["References"] = in_reply_to, references(event, in_reply_to, None)
+    message["Subject"], message["Auto-Submitted"], message["X-Rebook-Transport"] = f"Re: {event['title']}", "auto-replied", "sandbox"
+    message.set_content(offer_text(event, options, zone), cte="quoted-printable")
+    return message.as_bytes()
+
+
+def offer_terms(run_id, tail, outcome):
+    return {"run": run_id, "tail": tail, **{key: outcome[key] for key in (
+        "event_uid", "event_version", "recipient", "options", "zone",
+    )}}
+
+
+def mail_artifact(event, invite, run_id, at, in_reply_to, *, chat_action=None, offer_parent=None):
     message = EmailMessage(policy=policy.SMTP)
     message["From"] = event["organizer"]
     message["To"] = event["attendee"]
@@ -84,7 +116,7 @@ def mail_artifact(event, invite, run_id, at, in_reply_to, *, chat_action=None):
     message["Message-ID"] = event["thread"] if chat_action == "create" else f"<reply-{run_id}@rebook.test>"
     if in_reply_to:
         message["In-Reply-To"] = in_reply_to
-        message["References"] = f"{event['thread']} {in_reply_to}"
+        message["References"] = references(event, in_reply_to, offer_parent)
     message["Auto-Submitted"] = "auto-generated" if chat_action else "auto-replied"
     message["X-Rebook-Transport"] = "sandbox"
     # Quoted-printable keeps naturally long Unicode lines below the SMTP line limit without changing content.
@@ -95,7 +127,7 @@ def mail_artifact(event, invite, run_id, at, in_reply_to, *, chat_action=None):
     return message.as_bytes()
 
 
-def verify_delivery(event, invite, reply, in_reply_to, *, chat_action=None):
+def verify_delivery(event, invite, reply, in_reply_to, *, chat_action=None, offer_parent=None):
     lines = re.sub(r"\r\n[ \t]", "", invite.decode("utf-8")).splitlines()
     required = {
         "METHOD:REQUEST", f"UID:{event['uid']}", f"DTSTART:{calendar_time(event['start'])}",
@@ -112,7 +144,7 @@ def verify_delivery(event, invite, reply, in_reply_to, *, chat_action=None):
             sole["Message-ID"] = event["thread"]
         required.add(f"SUMMARY:{ical_text(event['title'])}")
     if in_reply_to:
-        sole.update({"In-Reply-To": in_reply_to, "References": f"{event['thread']} {in_reply_to}"})
+        sole.update({"In-Reply-To": in_reply_to, "References": references(event, in_reply_to, offer_parent)})
     return (all(lines.count(line) == 1 for line in required) and not msg.defects
             and all(len(msg.get_all(key, [])) == 1 and " ".join(str(msg[key]).split()) == " ".join(value.split()) for key, value in sole.items())
             and (in_reply_to or not (msg.get_all("In-Reply-To") or msg.get_all("References")))
@@ -141,6 +173,31 @@ def verify_trace(events, anchored=None):
         return False
 
 
+def verify_offer(events, source, result, invite, reply):
+    checked, = (row["data"] for row in events if row["kind"] == "OFFER_CHECK")
+    window, = (Window(**item) for item in source["windows"])
+    board = checked["board"]
+    event = chat.by_uid(board, source["target"])
+    first = chat.by_uid(events[0]["data"]["board"], source["target"])
+    if (not event or event != first or utc(event["start"]) <= utc(checked["at_used"])
+            or utc(window.end) - utc(window.start) != utc(event["end"]) - utc(event["start"])):
+        return False
+    reason, candidates = alternative_slots(window, board, event, utc(checked["at_used"]))
+    options = chat.options(candidates)
+    before, after = result["before"], result["after"]
+    return bool(options and checked["reason"] == reason and checked["candidates"] == candidates
+                and result["options"] == options and result["zone"] == window.zone
+                and result["event_uid"] == event["uid"] and result["event_version"] == event["version"]
+                and result["recipient"] == event["attendee"] and result["shared_calendars"] is True
+                and all(before[key] == board["event"][key] for key in ("start", "end", "version"))
+                and after == {**before, "outbox_count": before["outbox_count"] + 1}
+                and invite is None and reply and safe_reply_id(result["reply_to_message"])
+                and digest(reply) == result["reply_sha256"]
+                and result["reply_preview"] == offer_text(event, options, window.zone)
+                and reply == offer_reply(event, options, window.zone, events[0]["run"],
+                                         checked["at_used"], result["reply_to_message"]))
+
+
 def verify_run(events, anchored, invite=None, reply=None):
     """Replay the policy inputs; separately check the persisted outputs of a successful move."""
     if not anchored or not verify_trace(events, anchored):
@@ -154,6 +211,20 @@ def verify_run(events, anchored, invite=None, reply=None):
             return False
         windows = [Window(**window) for window in source["windows"]] if source else []
         as_of = utc(source["as_of"]) if source else None
+        offer_parent = None
+        if source and source["mode"] == "offer-choice":
+            offer, choice = source["offer"], source["choice"]
+            original = chat.by_uid(events[0]["data"]["board"], source["target"])
+            if (not original or not 1 <= choice <= len(offer["options"])
+                    or not re.fullmatch(r"[a-f0-9]{16}", offer["run"]) or not re.fullmatch(r"[a-f0-9]{64}", offer["tail"])
+                    or (original["uid"], original["version"], original["attendee"]) != (
+                        offer["event_uid"], offer["event_version"], offer["recipient"])):
+                return False
+            chosen = offer["options"][choice - 1]
+            offer_parent = offer_id(offer["run"])
+            if (source["parent"] != offer_parent or chosen["reason"] != "OPEN"
+                    or windows != [Window(chosen["start"], chosen["end"], offer["zone"])]):
+                return False
         calend = None
         choices = []
         picked = None
@@ -210,6 +281,8 @@ def verify_run(events, anchored, invite=None, reply=None):
         if kind == "PROPOSED":
             return (bool(choices) and result["options"] == (chat.options(candidates) if plan else choices[:3]) and not invite and not reply
                     and result["before"] == result["after"])
+        if kind == "OFFERED":
+            return source["mode"] == "move" and source["exact"] is True and verify_offer(events, source, result, invite, reply)
         if kind != "COMMITTED":
             return invite is None and reply is None and ("before" not in result or result["before"] == result["after"])
         before, after = result["before"], result["after"]
@@ -236,7 +309,8 @@ def verify_run(events, anchored, invite=None, reply=None):
         revised = {**original, "start": after["start"], "end": after["end"], "version": after["version"]}
         if "event" in result and (revised != result["event"] or original != result["old_event"]):
             return False
-        return bool(verify_delivery(revised, invite, reply, result["reply_to_message"]))
+        return (result.get("offer_parent") == offer_parent
+                and bool(verify_delivery(revised, invite, reply, result["reply_to_message"], offer_parent=offer_parent)))
     except (Review, KeyError, TypeError, ValueError, AttributeError, IndexError):
         return False
 

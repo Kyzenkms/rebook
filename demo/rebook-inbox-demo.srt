@@ -1,0 +1,63 @@
+1
+00:00:00,000 --> 00:00:06,564
+Rebook · Inbox & Calendar
+Maya asks to move the check-in to Tuesday at 2:30 pm. That slot is busy.
+
+2
+00:00:06,594 --> 00:00:09,501
+A test sender delivers an .eml to the watched folder.
+Rebook starts on its own: nobody clicks Import or Run.
+
+3
+00:00:09,531 --> 00:00:14,954
+Three alternatives go into one sandbox reply.
+The original 16:00 meeting stays put.
+
+4
+00:00:14,984 --> 00:00:19,985
+The offer has its own Message-ID and a verifiable receipt.
+The test sender replies to that exact message: ‘Option 2.’
+
+5
+00:00:20,015 --> 00:00:22,907
+The reply lands in the watched inbox.
+Rebook checks the sender, meeting version, and both calendars again.
+
+6
+00:00:22,937 --> 00:00:28,329
+Option 2 is still free. The meeting moves from 16:00 to 15:30 London.
+Same invite UID, one updated invite and confirmation.
+
+7
+00:00:28,359 --> 00:00:33,407
+Download the receipt, trace, reply and calendar file together.
+The proof verifies independently of the workspace database.
+
+8
+00:00:33,437 --> 00:00:38,439
+Change only the invite’s start time. Verification fails.
+
+9
+00:00:38,469 --> 00:00:43,517
+Separate challenge: another calendar process takes the first slot
+after Rebook selects it but before the write.
+
+10
+00:00:43,547 --> 00:00:49,564
+The transaction rejects 15:00. Rebook finds 15:30
+and writes just one update in this isolated run.
+
+11
+00:00:49,594 --> 00:00:55,673
+Stop drill: a real calendar read is pending.
+Press Stop before it can return.
+
+12
+00:00:55,703 --> 00:01:01,673
+Pending reader canceled. Stop receipt: 16 ms.
+This run changed neither calendar nor outbox; the inbox is paused.
+
+13
+00:01:01,703 --> 00:01:05,490
+Run it yourself: python -m scripts.inbox_proof
+Local sandbox · $0 · no account or API key

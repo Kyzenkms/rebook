@@ -1,9 +1,11 @@
-# Near Miss: the demo almost certified the wrong booking
+# Near miss: an interrupted email looked finished
 
-Our browser recorder clicked “Run changed calendar” and waited for “Calendar updated.” The wait passed immediately. It was reading the previous run's success badge. The next assertion caught it: the recorder had grabbed the collision run again, even though the new experiment was supposed to push the meeting to Wednesday.
+Rebook’s watcher remembered the bytes of every terminal inbox run. That kept repeat deliveries from creating a second reply. But recovery also gave a terminal audit record to any run whose process had died. On the next scan, the watcher skipped that email as if the calendar change had already happened. The run said `INTERRUPTED`; the meeting never moved, and no reply ever appeared.
 
-The fix was to capture the run ID from the actual start response, wait until the desk displays that ID, and verify the terminal receipt for that exact run. In the [desk recording](../demo/rebook-chat-demo.mp4), you can see the ID change. The [first receipt](../traces/chat-demo-collision/receipt.json) says Tuesday at 15:30; the [next one](../traces/chat-demo-counterfactual/receipt.json) says Wednesday at 15:00. Both receipts verify independently.
+We sent the same valid `.eml` to two fresh workspaces. The normal one produced one update and reply. In the other, a process exited after intake; a restarted watcher returned successfully but left zero replies. That distinguished lost work from a parser problem.
 
-This was the same mistake the calendar write gate was built to prevent. A true observation can become stale between two steps. Bind a slot check to the transaction that writes it; bind a success badge to the run whose result you claim. Checking for the word “success” is weaker than checking what succeeded.
+The fix was to make `inbox_seen` ignore recovered `INTERRUPTED` attempts. That record still closes the failed attempt’s audit trail. If the file is still in the folder, the new watcher can try it again. A committed or deliberately stopped run still suppresses automatic redelivery.
 
-Draft for the optional Agentware Near Miss award. Publish as a public post, tag Hackathon Raptors, and follow the organizers’ process before December 7, 18:00 UTC.
+The [regression](../tests/test_rebook.py) goes further: it executes the real write path, then exits after the calendar update, outbox row and receipt have been written inside SQLite, before commit. The [interrupted receipt](../traces/inbox-proof/interrupted/receipt.json) shows the previous calendar and outbox. The [retry](../traces/inbox-proof/recovered/receipt.json) writes one update and reply, even though another restart sees the same bytes. Reproduce with `python -m scripts.inbox_proof`.
+
+The lesson: terminal audit state and completed delivery are two different facts. Dedupe should depend on what made it across the write boundary.

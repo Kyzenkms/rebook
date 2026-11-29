@@ -6,6 +6,8 @@ import time
 import unittest
 from contextlib import closing
 from datetime import date
+from email import policy
+from email.parser import BytesParser
 from io import BytesIO
 from pathlib import Path
 from threading import Event, Thread
@@ -75,6 +77,49 @@ class RebookFlow(unittest.TestCase):
         self.assertEqual(run["output"]["before"], run["output"]["after"])
         self.assertEqual(self.files(run), [None, None])
         self.verified(run)
+
+    def test_email_offer_binds_choice_to_attendee_version_and_current_availability(self):
+        first = self.run_to_end("import", raw=Path("examples/busy-slot.eml").read_bytes())
+        self.assertEqual(first["reason"], "ALTERNATIVES_OFFERED")
+        self.assertEqual(first["event"]["version"], 0)
+        self.assertEqual([slot["start"] for slot in first["output"]["options"]], [
+            "2026-12-01T15:00:00Z", "2026-12-01T15:30:00Z", "2026-12-01T16:15:00Z",
+        ])
+        invite, outgoing = self.files(first)
+        self.assertIsNone(invite)
+        parent = str(BytesParser(policy=policy.default).parsebytes(outgoing)["Message-ID"])
+        self.verified(first)
+        self.assertFalse(verify_certificate(receipt(first), first["events"], None, outgoing.replace(b"Option 1", b"Option 3")))
+
+        def choose(body, name, sender=None):
+            return self.run_to_end("import", raw=sample_mail(body=body, mid=f"<{name}@rebook.test>", sender=sender, thread=parent))
+
+        self.desk.close()
+        self.desk = Coordinator(self.path)
+        self.addCleanup(self.desk.close)
+        with self.desk.store.transaction() as db:
+            self.desk.store.add_busy(db, "desk", {"who": "guest", "kind": "busy", "start": "2026-12-01T15:00:00Z",
+                                                  "end": "2026-12-01T15:30:00Z"})
+        for body, mid, sender, reason in [
+            ("Option 2", "wrong-sender", "visitor@rebook.test", "THREAD_SCOPE"),
+            ("Option 2 or 3", "unclear-option", None, "OFFER_CHOICE_UNCLEAR"),
+            ("Option 1", "slot-taken", None, "NO_SHARED_SLOT"),
+        ]:
+            run = choose(body, mid, sender)
+            self.assertEqual((run["reason"], run["output"]["after"]["outbox_count"]), (reason, 1))
+            self.assertEqual(run["event"], first["event"])
+            self.verified(run)
+        booked = choose("Option 2.", "chosen-option")
+        after = booked["output"]["event"]
+        self.assertEqual((after["uid"], after["version"], after["start"], after["end"]), (
+            first["event"]["uid"], 1, "2026-12-01T15:30:00Z", "2026-12-01T16:00:00Z",
+        ))
+        self.assertEqual(booked["output"]["after"]["outbox_count"], 2)
+        message = BytesParser(policy=policy.default).parsebytes(self.files(booked)[1])
+        self.assertIn(parent, message["References"])
+        self.assertEqual(message["In-Reply-To"], "<chosen-option@rebook.test>")
+        self.verified(booked)
+        self.assertEqual(choose("Option 3", "stale-option")["reason"], "OFFER_STALE")
 
     def test_mutated_availability_spills_into_wednesday(self):
         run = self.run_to_end(busy_until="17:00")
@@ -249,6 +294,43 @@ class RebookFlow(unittest.TestCase):
             self.assertIn(b"Watching", run.stdout)
         with closing(self.desk.store.open()) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 1)
+
+    def test_watch_retries_after_a_crash_inside_the_write_transaction(self):
+        root = self.path.parent / "incoming"
+        root.mkdir()
+        raw = Path("examples/watched-request.eml").read_bytes()
+        (root / "request.eml").write_bytes(raw)
+        cut = """
+import os
+from rebook.__main__ import main
+from rebook.store import Store
+finish = Store.finish
+
+def exit_before_commit(db, run, state, kind, reason, output):
+    finish(db, run, state, kind, reason, output)
+    if kind == 'COMMITTED':
+        os._exit(73)
+
+Store.finish = staticmethod(exit_before_commit)
+main()
+"""
+        args = ["--db", str(self.path), "watch", str(root), "--once"]
+        crashed = subprocess.run([sys.executable, "-c", cut, *args], capture_output=True, timeout=8)
+        self.assertEqual(crashed.returncode, 73, crashed.stderr)
+        with closing(self.desk.store.open()) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0], 0)
+        self.assertEqual(self.desk.store.snapshot()["event"]["version"], 0)
+        for _ in range(2):
+            subprocess.run([sys.executable, "-m", "rebook", *args], capture_output=True, timeout=8, check=True)
+        with closing(self.desk.store.open()) as db:
+            interrupted, retry = db.execute("SELECT id,state,reason FROM runs ORDER BY rowid").fetchall()
+            self.assertEqual((interrupted["state"], interrupted["reason"]), ("failed", "INTERRUPTED"))
+            self.assertEqual((retry["state"], retry["reason"]), ("complete", "RESCHEDULED"))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0], 1)
+        for row in (interrupted, retry):
+            self.verified(self.desk.store.run(row["id"]))
+        event = self.desk.store.snapshot()["event"]
+        self.assertEqual((event["version"], event["start"]), (1, "2026-12-02T15:15:00Z"))
 
     def test_operator_stop_pauses_queued_mail_until_resume(self):
         root = self.path.parent / "queue"
